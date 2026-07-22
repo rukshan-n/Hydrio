@@ -128,21 +128,25 @@ class NotificationService {
     final androidDetails = AndroidNotificationDetails(
       settings.silentReminders
           ? 'hydrio_reminders_silent'
-          : 'hydrio_reminders_loud',
+          : 'hydrio_reminders_custom_sound',
       settings.silentReminders
           ? 'Hydrio Silent Reminders'
-          : 'Hydrio Reminders',
+          : 'Hydrio Reminders (Custom Sound)',
       channelDescription: settings.silentReminders
           ? 'Silent notification reminders to drink water'
-          : 'Loud notification reminders to drink water',
+          : 'Reminders with a custom water droplet sound',
       importance: settings.silentReminders ? Importance.low : Importance.high,
       priority: settings.silentReminders ? Priority.low : Priority.high,
       playSound: !settings.silentReminders,
+      sound: settings.silentReminders
+          ? null
+          : const RawResourceAndroidNotificationSound('water_droplet'),
       enableVibration: !settings.silentReminders,
     );
 
     final iosDetails = DarwinNotificationDetails(
       presentSound: !settings.silentReminders,
+      sound: settings.silentReminders ? null : 'water_droplet.wav',
       presentAlert: true,
       presentBadge: true,
     );
