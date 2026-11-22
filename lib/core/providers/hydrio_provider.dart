@@ -8,6 +8,7 @@ import '../models/history_data_model.dart';
 import '../database/db_helper.dart';
 import '../notifications/notification_service.dart';
 import '../utils/export_helper.dart';
+import '../utils/target_calculator.dart';
 
 class HydrioProvider with ChangeNotifier {
   final DbHelper _db = DbHelper.instance;
@@ -147,7 +148,7 @@ class HydrioProvider with ChangeNotifier {
     await _prefs.setBool('onboarding_complete', _settings.onboardingComplete);
 
     // Whenever settings are updated, recalculate/re-schedule notifications
-    await NotificationService.instance.scheduleWindowReminders(_settings);
+    await _rescheduleReminders();
 
     // Also update today's daily target in database if it changed
     await _syncTodaySummary();
@@ -166,25 +167,8 @@ class HydrioProvider with ChangeNotifier {
       return _settings.dailyTargetMl;
     }
 
-    // Recommendation logic:
-    // Standard guideline: Females: ~2000ml, Males: ~3000ml, Other/Default: ~2500ml
-    // Age adjustments:
-    // Younger adults (< 30) have higher metabolic rate (+100ml)
-    // Older adults (> 55) require slightly less fluid baseline (-100ml)
-    int baseline = 2500;
-    if (_settings.gender.toLowerCase() == 'female') {
-      baseline = 2000;
-    } else if (_settings.gender.toLowerCase() == 'male') {
-      baseline = 3000;
-    }
-
-    if (_settings.age < 30) {
-      baseline += 100;
-    } else if (_settings.age > 55) {
-      baseline -= 100;
-    }
-
-    return baseline;
+    // Gender-based recommendation only; age does not affect the target.
+    return recommendedDailyTargetMl(_settings.gender);
   }
 
   // --- Data Loading ---
@@ -219,6 +203,17 @@ class HydrioProvider with ChangeNotifier {
 
   // --- Drink Log Actions ---
 
+  /// Reschedules reminders using today's progress so the text can state the
+  /// suggested amount and what is left to reach the goal.
+  Future<void> _rescheduleReminders() {
+    return NotificationService.instance.scheduleWindowReminders(
+      _settings,
+      consumedTodayMl: _todaySummary?.totalMl ?? 0,
+      targetMl: calculatedDailyTarget,
+      format: formatVolume,
+    );
+  }
+
   /// Logs a drink with a given volume. If null, logs default cup size.
   Future<void> logDrink([int? amountMl]) async {
     final logAmount = amountMl ?? _settings.cupSizeMl;
@@ -233,7 +228,7 @@ class HydrioProvider with ChangeNotifier {
     await loadHistoryData();
 
     // After logging a drink, we can reschedule alarms to shift reminders out.
-    await NotificationService.instance.scheduleWindowReminders(_settings);
+    await _rescheduleReminders();
   }
 
   /// Deletes a logged drink and updates the summary (supporting undo state).
@@ -249,7 +244,7 @@ class HydrioProvider with ChangeNotifier {
     await loadHistoryData();
 
     // Reschedule alerts since logs have been altered
-    await NotificationService.instance.scheduleWindowReminders(_settings);
+    await _rescheduleReminders();
   }
 
   /// Restores the last deleted drink log.
@@ -268,7 +263,7 @@ class HydrioProvider with ChangeNotifier {
     await _syncTodaySummary();
     await loadHistoryData();
 
-    await NotificationService.instance.scheduleWindowReminders(_settings);
+    await _rescheduleReminders();
   }
 
   /// Clears the undo delete cache state

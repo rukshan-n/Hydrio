@@ -1,16 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import '../../core/providers/hydrio_provider.dart';
-import '../../core/models/settings_model.dart';
+import '../../core/notifications/notification_service.dart';
+import '../../core/utils/target_calculator.dart';
 
 class SetupScreen extends StatefulWidget {
   final int step;
 
-  const SetupScreen({
-    super.key,
-    required this.step,
-  });
+  const SetupScreen({super.key, required this.step});
 
   @override
   State<SetupScreen> createState() => _SetupScreenState();
@@ -20,8 +19,21 @@ class _SetupScreenState extends State<SetupScreen> {
   late int _currentStep;
 
   // Wizard state matching mockups and HydrioSettings properties
-  String _gender = 'Female';
-  int _age = 28;
+  // Gender starts unselected so the user must choose explicitly.
+  String? _gender;
+  int? _age = 28;
+  static const int _minAge = 13;
+  static const int _maxAge = 100;
+  static const int _minCupMl = 1;
+  static const int _maxCupMl = 2000;
+  final TextEditingController _ageController = TextEditingController(
+    text: '28',
+  );
+  final TextEditingController _customCupController = TextEditingController();
+  String? _genderError;
+  String? _ageError;
+  String? _customCupError;
+  bool _isCustomCup = false;
   String _wakeTime = '07:00';
   String _sleepTime = '23:00'; // maps to "11:00 PM"
   int _reminderIntervalMin = 90;
@@ -29,9 +41,9 @@ class _SetupScreenState extends State<SetupScreen> {
 
   // Options lists matching mockup designs
   final List<String> _genderOptions = ['Female', 'Male'];
-  
+
   final List<String> _wakeTimeOptions = ['05:00', '06:00', '07:00', '08:00'];
-  
+
   final List<Map<String, String>> _sleepTimeOptions = [
     {'display': '9:00 PM', 'value': '21:00'},
     {'display': '10:00 PM', 'value': '22:00'},
@@ -54,22 +66,103 @@ class _SetupScreenState extends State<SetupScreen> {
     _currentStep = widget.step;
   }
 
-  // Dynamic daily target recommendation logic (matches calculatedDailyTarget in provider)
-  int get _calculatedTarget {
-    int baseline = 2500;
-    if (_gender.toLowerCase() == 'female') {
-      baseline = 2000;
-    } else if (_gender.toLowerCase() == 'male') {
-      baseline = 3000;
-    }
-
-    if (_age < 30) {
-      baseline += 100;
-    } else if (_age > 55) {
-      baseline -= 100;
-    }
-    return baseline;
+  @override
+  void dispose() {
+    _ageController.dispose();
+    _customCupController.dispose();
+    super.dispose();
   }
+
+  void _onAgeChanged(String text) {
+    final parsed = int.tryParse(text.trim());
+    setState(() {
+      if (text.trim().isEmpty) {
+        _age = null;
+        _ageError = 'Please enter your age';
+      } else if (parsed == null) {
+        _age = null;
+        _ageError = 'Please enter a valid whole number';
+      } else if (parsed < _minAge || parsed > _maxAge) {
+        _age = null;
+        _ageError = 'Age must be between $_minAge and $_maxAge';
+      } else {
+        _age = parsed;
+        _ageError = null;
+      }
+    });
+  }
+
+  void _stepAge(int delta) {
+    final next = ((_age ?? (delta > 0 ? _minAge - 1 : _maxAge + 1)) + delta)
+        .clamp(_minAge, _maxAge);
+    _ageController.text = '$next';
+    _ageController.selection = TextSelection.collapsed(
+      offset: _ageController.text.length,
+    );
+    _onAgeChanged('$next');
+  }
+
+  void _onCustomCupChanged(String text) {
+    final parsed = int.tryParse(text.trim());
+    setState(() {
+      if (text.trim().isEmpty) {
+        _customCupError = 'Please enter a cup size';
+      } else if (parsed == null || parsed < _minCupMl || parsed > _maxCupMl) {
+        _customCupError = 'Size must be between $_minCupMl and $_maxCupMl ml';
+      } else {
+        _customCupError = null;
+        _cupSizeMl = parsed;
+      }
+    });
+  }
+
+  // Plain-language explanation shown before the OS permission prompt.
+  Future<bool?> _showReminderExplanation() {
+    return showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Stay on track with reminders'),
+        content: const Text(
+          'Hydrio can send gentle reminders during the day to help you reach '
+          'your target. Your phone will now ask if Hydrio may send '
+          'notifications. You can change this anytime in Settings.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Not now'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Continue'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Validates the current step; returns true when the user may proceed.
+  bool _validateStep() {
+    FocusScope.of(context).unfocus();
+    if (_currentStep == 1) {
+      setState(() {
+        _genderError = _gender == null ? 'Please select your gender' : null;
+        if (_age == null && _ageError == null) {
+          _ageError = 'Please enter your age';
+        }
+      });
+      return _gender != null && _age != null;
+    }
+    if (_currentStep == 3 && _isCustomCup) {
+      _onCustomCupChanged(_customCupController.text);
+      return _customCupError == null;
+    }
+    return true;
+  }
+
+  // Dynamic daily target recommendation logic (matches calculatedDailyTarget in provider)
+  int get _calculatedTarget => recommendedDailyTargetMl(_gender ?? '');
 
   @override
   Widget build(BuildContext context) {
@@ -103,12 +196,13 @@ class _SetupScreenState extends State<SetupScreen> {
           builder: (context, constraints) {
             return SingleChildScrollView(
               child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  minHeight: constraints.maxHeight,
-                ),
+                constraints: BoxConstraints(minHeight: constraints.maxHeight),
                 child: IntrinsicHeight(
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 16.0),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24.0,
+                      vertical: 16.0,
+                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -126,16 +220,16 @@ class _SetupScreenState extends State<SetupScreen> {
                           child: LinearProgressIndicator(
                             value: _currentStep / 3.0,
                             backgroundColor: colorScheme.primaryContainer,
-                            valueColor: AlwaysStoppedAnimation<Color>(colorScheme.primary),
+                            valueColor: AlwaysStoppedAnimation<Color>(
+                              colorScheme.primary,
+                            ),
                             minHeight: 6,
                           ),
                         ),
                         const SizedBox(height: 32),
 
                         // Wizard Step Content
-                        Expanded(
-                          child: _buildStepContent(theme, colorScheme),
-                        ),
+                        Expanded(child: _buildStepContent(theme, colorScheme)),
 
                         const SizedBox(height: 24),
 
@@ -149,27 +243,36 @@ class _SetupScreenState extends State<SetupScreen> {
                             ),
                           ),
                           onPressed: () async {
+                            if (!_validateStep()) return;
                             if (_currentStep < 3) {
                               setState(() => _currentStep++);
                             } else {
-                              // Save configurations to settings in provider and complete onboarding
+                              // Target is confirmed; explain reminders, then ask the OS.
                               final provider = context.read<HydrioProvider>();
+                              final wantsReminders = await _showReminderExplanation();
+                              if (wantsReminders == true) {
+                                await NotificationService.instance.requestPermissions();
+                              }
+                              if (!context.mounted) return;
                               final newSettings = provider.settings.copyWith(
-                                gender: _gender,
-                                age: _age,
+                                gender: _gender!,
+                                age: _age!,
                                 wakeTime: _wakeTime,
                                 sleepTime: _sleepTime,
                                 reminderIntervalMin: _reminderIntervalMin,
                                 cupSizeMl: _cupSizeMl,
                                 dailyTargetMl: _calculatedTarget,
-                                manualOverride: false, // target calculated dynamically initially
+                                manualOverride:
+                                    false, // target calculated dynamically initially
                               );
 
                               await provider.updateSettings(newSettings);
                               await provider.completeOnboarding();
 
                               if (context.mounted) {
-                                Navigator.of(context).popUntil((route) => route.isFirst);
+                                Navigator.of(
+                                  context,
+                                ).popUntil((route) => route.isFirst);
                               }
                             }
                           },
@@ -228,22 +331,31 @@ class _SetupScreenState extends State<SetupScreen> {
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4.0),
                 child: InkWell(
-                  onTap: () => setState(() => _gender = gender),
+                  onTap: () => setState(() {
+                    _gender = gender;
+                    _genderError = null;
+                  }),
                   borderRadius: BorderRadius.circular(16.0),
                   child: Container(
                     height: 56,
                     decoration: BoxDecoration(
-                      color: isActive ? colorScheme.primary : theme.cardTheme.color,
+                      color: isActive
+                          ? colorScheme.primary
+                          : theme.cardTheme.color,
                       borderRadius: BorderRadius.circular(16.0),
                       border: isActive
                           ? null
-                          : Border.all(color: colorScheme.onSurface.withOpacity(0.12)),
+                          : Border.all(
+                              color: colorScheme.onSurface.withOpacity(0.12),
+                            ),
                     ),
                     alignment: Alignment.center,
                     child: Text(
                       gender,
                       style: theme.textTheme.bodyLarge?.copyWith(
-                        color: isActive ? colorScheme.onPrimary : colorScheme.onSurface,
+                        color: isActive
+                            ? colorScheme.onPrimary
+                            : colorScheme.onSurface,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -253,6 +365,16 @@ class _SetupScreenState extends State<SetupScreen> {
             );
           }).toList(),
         ),
+        if (_genderError != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8.0, left: 4.0),
+            child: Text(
+              _genderError!,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colorScheme.error,
+              ),
+            ),
+          ),
         const SizedBox(height: 32),
 
         // Age Title
@@ -280,7 +402,9 @@ class _SetupScreenState extends State<SetupScreen> {
               children: [
                 // Decrement Button
                 InkWell(
-                  onTap: _age > 1 ? () => setState(() => _age--) : null,
+                  onTap: (_age == null || _age! > _minAge)
+                      ? () => _stepAge(-1)
+                      : null,
                   borderRadius: BorderRadius.circular(24.0),
                   child: Container(
                     width: 48,
@@ -294,16 +418,33 @@ class _SetupScreenState extends State<SetupScreen> {
                 ),
 
                 // Age Display
-                Text(
-                  '$_age',
-                  style: theme.textTheme.displayMedium?.copyWith(
-                    fontWeight: FontWeight.w800,
+                SizedBox(
+                  width: 120,
+                  child: TextField(
+                    controller: _ageController,
+                    keyboardType: TextInputType.number,
+                    textAlign: TextAlign.center,
+                    maxLength: 3,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    onChanged: _onAgeChanged,
+                    onTapOutside: (_) => FocusScope.of(context).unfocus(),
+                    style: theme.textTheme.displayMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                    decoration: const InputDecoration(
+                      counterText: '',
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                    ),
                   ),
                 ),
 
                 // Increment Button
                 InkWell(
-                  onTap: _age < 120 ? () => setState(() => _age++) : null,
+                  onTap: (_age == null || _age! < _maxAge)
+                      ? () => _stepAge(1)
+                      : null,
                   borderRadius: BorderRadius.circular(24.0),
                   child: Container(
                     width: 48,
@@ -319,6 +460,16 @@ class _SetupScreenState extends State<SetupScreen> {
             ),
           ),
         ),
+        if (_ageError != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8.0, left: 4.0),
+            child: Text(
+              _ageError!,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colorScheme.error,
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -331,7 +482,9 @@ class _SetupScreenState extends State<SetupScreen> {
         // Wake-up Time Header
         Text(
           'Wake-up time',
-          style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.bold,
+          ),
         ),
         const SizedBox(height: 12),
         Wrap(
@@ -339,9 +492,15 @@ class _SetupScreenState extends State<SetupScreen> {
           runSpacing: 8,
           children: _wakeTimeOptions.map((time) {
             final isActive = _wakeTime == time;
-            return _buildSelectionOption(time, isActive, () {
-              setState(() => _wakeTime = time);
-            }, theme, colorScheme);
+            return _buildSelectionOption(
+              time,
+              isActive,
+              () {
+                setState(() => _wakeTime = time);
+              },
+              theme,
+              colorScheme,
+            );
           }).toList(),
         ),
         const SizedBox(height: 24),
@@ -349,7 +508,9 @@ class _SetupScreenState extends State<SetupScreen> {
         // Sleep Time Header
         Text(
           'Sleep time',
-          style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.bold,
+          ),
         ),
         const SizedBox(height: 12),
         Wrap(
@@ -357,9 +518,15 @@ class _SetupScreenState extends State<SetupScreen> {
           runSpacing: 8,
           children: _sleepTimeOptions.map((opt) {
             final isActive = _sleepTime == opt['value'];
-            return _buildSelectionOption(opt['display']!, isActive, () {
-              setState(() => _sleepTime = opt['value']!);
-            }, theme, colorScheme);
+            return _buildSelectionOption(
+              opt['display']!,
+              isActive,
+              () {
+                setState(() => _sleepTime = opt['value']!);
+              },
+              theme,
+              colorScheme,
+            );
           }).toList(),
         ),
         const SizedBox(height: 24),
@@ -367,7 +534,9 @@ class _SetupScreenState extends State<SetupScreen> {
         // Reminder Interval Header
         Text(
           'Reminder interval',
-          style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.bold,
+          ),
         ),
         const SizedBox(height: 12),
         Wrap(
@@ -375,9 +544,15 @@ class _SetupScreenState extends State<SetupScreen> {
           runSpacing: 8,
           children: _reminderOptions.map((opt) {
             final isActive = _reminderIntervalMin == opt['value'];
-            return _buildSelectionOption(opt['display']!, isActive, () {
-              setState(() => _reminderIntervalMin = opt['value'] as int);
-            }, theme, colorScheme);
+            return _buildSelectionOption(
+              opt['display']!,
+              isActive,
+              () {
+                setState(() => _reminderIntervalMin = opt['value'] as int);
+              },
+              theme,
+              colorScheme,
+            );
           }).toList(),
         ),
       ],
@@ -394,19 +569,66 @@ class _SetupScreenState extends State<SetupScreen> {
         // Cup Size Selection Header
         Text(
           'Usual cup / bottle size',
-          style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.bold,
+          ),
         ),
         const SizedBox(height: 12),
         Wrap(
           spacing: 8,
           runSpacing: 8,
-          children: _cupSizeOptions.map((size) {
-            final isActive = _cupSizeMl == size;
-            return _buildSelectionOption('$size ml', isActive, () {
-              setState(() => _cupSizeMl = size);
-            }, theme, colorScheme);
-          }).toList(),
+          children:
+              _cupSizeOptions.map((size) {
+                final isActive = !_isCustomCup && _cupSizeMl == size;
+                return _buildSelectionOption(
+                  '$size ml',
+                  isActive,
+                  () {
+                    FocusScope.of(context).unfocus();
+                    setState(() {
+                      _isCustomCup = false;
+                      _customCupError = null;
+                      _cupSizeMl = size;
+                    });
+                  },
+                  theme,
+                  colorScheme,
+                );
+              }).toList()..add(
+                _buildSelectionOption(
+                  'Custom',
+                  _isCustomCup,
+                  () {
+                    setState(() {
+                      _isCustomCup = true;
+                      if (_customCupController.text.isEmpty) {
+                        _customCupError = 'Please enter a cup size';
+                      }
+                    });
+                  },
+                  theme,
+                  colorScheme,
+                ),
+              ),
         ),
+        if (_isCustomCup) ...[
+          const SizedBox(height: 12),
+          TextField(
+            controller: _customCupController,
+            keyboardType: TextInputType.number,
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(5),
+            ],
+            onChanged: _onCustomCupChanged,
+            onTapOutside: (_) => FocusScope.of(context).unfocus(),
+            decoration: InputDecoration(
+              hintText: 'Enter size in ml',
+              suffixText: 'ml',
+              errorText: _customCupError,
+            ),
+          ),
+        ],
         const SizedBox(height: 40),
 
         // Target Presentation Panel Card

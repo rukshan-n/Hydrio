@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hydrio/core/models/daily_summary_model.dart';
 import 'package:hydrio/core/models/drink_log_model.dart';
 import 'package:hydrio/core/utils/export_helper.dart';
+import 'package:hydrio/core/utils/volume_utils.dart';
 
 void main() {
   group('ExportHelper Content Generation Tests', () {
@@ -74,6 +75,33 @@ void main() {
       expect(csv, contains('Amount (oz)'));
       // 500 mL * 0.033814 = 16.9 oz
       expect(csv, contains('2026-07-08,08:30:00,16.9'));
+    });
+
+    test('generateCsvContent keeps decimals in litres (EXP-015)', () {
+      final csv = ExportHelper.generateCsvContent(
+        summaries: testSummaries,
+        logs: testLogs,
+        unit: 'l',
+      );
+
+      expect(csv, contains('Target (l),Total Intake (l)'));
+      expect(csv, contains('2026-07-08,2,2.5,125.0%,success'));
+      expect(csv, contains('2026-07-09,2,1.5,75.0%,missed'));
+      expect(csv, contains('2026-07-08,08:30:00,0.5'));
+      expect(formatExportAmount(330, 'l'), '0.33');
+      expect(formatExportAmount(2250, 'l'), '2.25');
+    });
+
+    test('unit helpers parse comma decimals and convert (LOG-016)', () {
+      expect(parseDecimalInput('2,5'), 2.5);
+      expect(parseDecimalInput('2.5'), 2.5);
+      expect(parseDecimalInput('abc'), isNull);
+      expect(unitToMl(2.5, 'l'), 2500);
+      expect(unitToMl(0.5, 'l'), 500);
+      expect(unitToMl(330, 'ml'), 330);
+      expect(unitToMl(16.9, 'oz'), 500);
+      expect(mlToInputText(2250, 'l'), '2.25');
+      expect(mlToInputText(3000, 'l'), '3');
     });
 
     test('generateEmailContent formats Daily period correctly', () {

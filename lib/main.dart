@@ -25,8 +25,12 @@ void main() async {
   final provider = HydrioProvider();
   await provider.initialize();
 
-  // Request permissions in background (non-blocking)
-  notificationService.requestPermissions();
+  // Returning users who finished onboarding re-check permission quietly.
+  // First-time users are asked at the end of onboarding, after they have
+  // confirmed their target and seen why reminders are useful.
+  if (provider.settings.onboardingComplete) {
+    notificationService.requestPermissions();
+  }
 
   runApp(
     ChangeNotifierProvider<HydrioProvider>.value(

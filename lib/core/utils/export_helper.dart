@@ -5,6 +5,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/daily_summary_model.dart';
 import '../models/drink_log_model.dart';
+import 'volume_utils.dart';
 
 class ExportHelper {
   /// Generates a CSV file summarizing daily history and drink logs, then triggers share sheet.
@@ -47,8 +48,8 @@ class ExportHelper {
     buffer.writeln('Date,Target ($unit),Total Intake ($unit),Completion,Status');
 
     for (final summary in summaries) {
-      final target = unit == 'oz' ? (summary.targetMl * 0.033814).toStringAsFixed(1) : summary.targetMl.toString();
-      final total = unit == 'oz' ? (summary.totalMl * 0.033814).toStringAsFixed(1) : summary.totalMl.toString();
+      final target = formatExportAmount(summary.targetMl, unit);
+      final total = formatExportAmount(summary.totalMl, unit);
       final percentage = '${(summary.completionPct * 100).toStringAsFixed(1)}%';
       buffer.writeln('${summary.dayKey},$target,$total,$percentage,${summary.status}');
     }
@@ -63,7 +64,7 @@ class ExportHelper {
       final dateTime = DateTime.fromMillisecondsSinceEpoch(log.timestamp);
       final dateStr = DateFormat('yyyy-MM-dd').format(dateTime);
       final timeStr = DateFormat('HH:mm:ss').format(dateTime);
-      final amount = unit == 'oz' ? (log.amountMl * 0.033814).toStringAsFixed(1) : log.amountMl.toString();
+      final amount = formatExportAmount(log.amountMl, unit);
       buffer.writeln('$dateStr,$timeStr,$amount');
     }
 
@@ -86,8 +87,8 @@ class ExportHelper {
           ? summaries.first
           : DailySummary(dayKey: todayStr, targetMl: 2000, totalMl: 0, completionPct: 0.0, status: 'missed');
 
-      final target = unit == 'oz' ? (summary.targetMl * 0.033814).toStringAsFixed(1) : summary.targetMl.toString();
-      final total = unit == 'oz' ? (summary.totalMl * 0.033814).toStringAsFixed(1) : summary.totalMl.toString();
+      final target = formatExportAmount(summary.targetMl, unit);
+      final total = formatExportAmount(summary.totalMl, unit);
       final percentage = '${(summary.completionPct * 100).toStringAsFixed(1)}%';
 
       buffer.writeln('=== HYDRATION SUMMARY ===');
@@ -103,7 +104,7 @@ class ExportHelper {
       for (final log in logs) {
         final dateTime = DateTime.fromMillisecondsSinceEpoch(log.timestamp);
         final timeStr = DateFormat('HH:mm').format(dateTime);
-        final amount = unit == 'oz' ? (log.amountMl * 0.033814).toStringAsFixed(1) : log.amountMl.toString();
+        final amount = formatExportAmount(log.amountMl, unit);
         buffer.writeln('$timeStr | $amount $unit');
       }
     } else {
@@ -129,9 +130,9 @@ class ExportHelper {
       final avgTargetMl = summaries.isNotEmpty ? (totalTargetMl / summaries.length).round() : 2000;
       final avgConsumedMl = summaries.isNotEmpty ? (totalConsumedMl / summaries.length).round() : 0;
 
-      final target = unit == 'oz' ? (avgTargetMl * 0.033814).toStringAsFixed(1) : avgTargetMl.toString();
-      final total = unit == 'oz' ? (totalConsumedMl * 0.033814).toStringAsFixed(1) : totalConsumedMl.toString();
-      final average = unit == 'oz' ? (avgConsumedMl * 0.033814).toStringAsFixed(1) : avgConsumedMl.toString();
+      final target = formatExportAmount(avgTargetMl, unit);
+      final total = formatExportAmount(totalConsumedMl, unit);
+      final average = formatExportAmount(avgConsumedMl, unit);
 
       buffer.writeln('=== HYDRATION SUMMARY ===');
       buffer.writeln('Period: $dateRange');
@@ -143,8 +144,8 @@ class ExportHelper {
       buffer.writeln('=== DAILY BREAKDOWN ===');
       buffer.writeln('Date | Target | Consumed | Progress | Status');
       for (final s in summaries) {
-        final sTarget = unit == 'oz' ? (s.targetMl * 0.033814).toStringAsFixed(1) : s.targetMl.toString();
-        final sTotal = unit == 'oz' ? (s.totalMl * 0.033814).toStringAsFixed(1) : s.totalMl.toString();
+        final sTarget = formatExportAmount(s.targetMl, unit);
+        final sTotal = formatExportAmount(s.totalMl, unit);
         final sPercentage = '${(s.completionPct * 100).toStringAsFixed(1)}%';
         buffer.writeln('${s.dayKey} | $sTarget $unit | $sTotal $unit | $sPercentage | ${s.status.toUpperCase()}');
       }
@@ -155,7 +156,7 @@ class ExportHelper {
         final dateTime = DateTime.fromMillisecondsSinceEpoch(log.timestamp);
         final dateStr = DateFormat('yyyy-MM-dd').format(dateTime);
         final timeStr = DateFormat('HH:mm').format(dateTime);
-        final amount = unit == 'oz' ? (log.amountMl * 0.033814).toStringAsFixed(1) : log.amountMl.toString();
+        final amount = formatExportAmount(log.amountMl, unit);
         buffer.writeln('$dateStr | $timeStr | $amount $unit');
       }
     }

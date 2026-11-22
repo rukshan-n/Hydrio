@@ -100,8 +100,39 @@ class NotificationService {
     await _localNotifications.cancelAll();
   }
 
-  /// Schedule window-aware reminders for the next 3 days
-  Future<void> scheduleWindowReminders(HydrioSettings settings) async {
+  /// Builds an encouraging reminder that names the suggested amount and the
+  /// amount still left to reach today's goal. [format] renders millilitres in
+  /// the user's unit (e.g. "250 ml", "8.5 fl oz", "0.75 L").
+  static String buildReminderMessage({
+    required int variant,
+    required int remainingMl,
+    required int cupSizeMl,
+    required String Function(int ml) format,
+  }) {
+    if (remainingMl <= 0) {
+      return "You've hit today's goal \u2013 great job! A sip now and then keeps you topped up. 💧";
+    }
+    final suggested = cupSizeMl < remainingMl ? cupSizeMl : remainingMl;
+    final templates = [
+      'Time for ~${format(suggested)} \u2013 you\'re ${format(remainingMl)} from today\'s goal. Keep it up! 💧',
+      'A fresh glass of water is waiting: ~${format(suggested)} will get you closer, just ${format(remainingMl)} to go. 🥤',
+      'Great progress! Sip ~${format(suggested)} now \u2013 only ${format(remainingMl)} left today. ✨',
+    ];
+    return templates[variant % templates.length];
+  }
+
+  /// Schedule window-aware reminders for the next 3 days.
+  ///
+  /// [consumedTodayMl] and [targetMl] let each reminder state how much is
+  /// left. Reminders later today use the amount left when scheduling (they are
+  /// rescheduled whenever a drink is logged); reminders on later days start
+  /// from the full target.
+  Future<void> scheduleWindowReminders(
+    HydrioSettings settings, {
+    int consumedTodayMl = 0,
+    int? targetMl,
+    String Function(int ml)? format,
+  }) async {
     if (!_initialized) return;
     // Always clear existing reminders first to avoid overlap/duplication
     await cancelAllReminders();
@@ -158,15 +189,8 @@ class NotificationService {
 
     int notificationId = 1; // Auto-incrementing IDs for unique notifications
 
-    // Encouraging reminder messages (encouraging tone!)
-    final reminderMessages = [
-      "Time for a quick sip! Keep up the good work. 💧",
-      "A fresh glass of water is waiting. You're doing great! 🥤",
-      "Stay refreshed, stay energized! Let's take a water break. ✨",
-      "Keep that hydration streak going! Your body will thank you. 🌟",
-      "Hydration is key! Great progress so far, let's keep it up. 😊",
-      "Time to top off! Every sip brings you closer to your goal. 🚀",
-    ];
+    final goalMl = targetMl ?? settings.dailyTargetMl;
+    final formatAmount = format ?? (int ml) => '$ml mL';
 
     // Loop through the next 3 days (today, tomorrow, day after)
     for (int dayOffset = 0; dayOffset < 3; dayOffset++) {
@@ -215,7 +239,15 @@ class NotificationService {
           scheduledTime.isAtSameMomentAs(adjustedSleepDateTime)) {
         // Double check this is still in the future
         if (scheduledTime.isAfter(now)) {
-          final message = reminderMessages[notificationId % reminderMessages.length];
+          final remainingMl = dayOffset == 0
+              ? (goalMl - consumedTodayMl).clamp(0, goalMl)
+              : goalMl;
+          final message = buildReminderMessage(
+            variant: notificationId,
+            remainingMl: remainingMl,
+            cupSizeMl: settings.cupSizeMl,
+            format: formatAmount,
+          );
           try {
             await _localNotifications.zonedSchedule(
               notificationId,

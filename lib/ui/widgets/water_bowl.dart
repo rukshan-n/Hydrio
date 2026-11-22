@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'hydrio_ui.dart';
 
 class WaterBowl extends StatefulWidget {
   final double progress;
@@ -83,13 +84,11 @@ class _WaterBowlState extends State<WaterBowl> with TickerProviderStateMixin {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    
-    // Grab colors from theme configuration in AGENTS.md / theme.dart
     final primaryColor = theme.colorScheme.primary;
     final successColor = theme.colorScheme.secondary;
-    final trackColor = theme.colorScheme.primaryContainer;
-    
     final disableAnimations = MediaQuery.of(context).disableAnimations;
+    final (amount, unit) = splitVolume(widget.formatVolume(widget.totalConsumed));
+    final targetLabel = splitVolume(widget.formatVolume(widget.dailyTarget)).$1;
 
     return Center(
       child: AnimatedBuilder(
@@ -97,63 +96,66 @@ class _WaterBowlState extends State<WaterBowl> with TickerProviderStateMixin {
         builder: (context, child) {
           final level = disableAnimations ? widget.progress.clamp(0.0, 1.0) : _levelAnimation.value;
           final wavePhase = _waveController.value * 2 * math.pi;
-          
           final displayPct = (widget.progress * 100).round();
 
           return Stack(
             alignment: Alignment.center,
             children: [
-              // Liquid / Wave Canvas
               SizedBox(
-                width: 240,
-                height: 240,
+                width: 230,
+                height: 230,
                 child: CustomPaint(
                   painter: _WaterBowlPainter(
                     progress: level,
                     wavePhase: wavePhase,
-                    primaryColor: primaryColor,
+                    primaryColor: const Color(0xFF3F93F7),
                     successColor: successColor,
-                    trackColor: trackColor,
+                    trackColor: isDark ? const Color(0xFF2A3A4C) : const Color(0xFFC9D6E3),
+                    innerColor: isDark ? const Color(0xFF16212E) : const Color(0xFFF4F8FC),
                     isCompleted: widget.progress >= 1.0,
                   ),
                 ),
               ),
-              // Inside Text Details
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    '$displayPct%',
-                    style: TextStyle(
-                      fontSize: 38,
-                      fontWeight: FontWeight.bold,
-                      color: theme.colorScheme.onSurface,
-                      shadows: [
-                        Shadow(
-                          offset: const Offset(0, 1.5),
-                          blurRadius: 3.0,
-                          color: isDark ? Colors.black.withOpacity(0.5) : Colors.white.withOpacity(0.8),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 18),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.water_drop, size: 26, color: primaryColor),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
+                      children: [
+                        Text(
+                          '$displayPct',
+                          style: TextStyle(
+                            fontSize: 60,
+                            height: 1.05,
+                            fontWeight: FontWeight.w800,
+                            color: theme.colorScheme.onSurface,
+                          ),
+                        ),
+                        Text(
+                          '%',
+                          style: TextStyle(
+                            fontSize: 30,
+                            fontWeight: FontWeight.w800,
+                            color: theme.colorScheme.onSurface,
+                          ),
                         ),
                       ],
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '${widget.formatVolume(widget.totalConsumed)} / ${widget.formatVolume(widget.dailyTarget)}',
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: theme.colorScheme.onSurfaceVariant,
-                      fontWeight: FontWeight.bold,
-                      shadows: [
-                        Shadow(
-                          offset: const Offset(0, 1),
-                          blurRadius: 2.0,
-                          color: isDark ? Colors.black.withOpacity(0.5) : Colors.white.withOpacity(0.8),
-                        ),
-                      ],
+                    Text(
+                      '$amount/$targetLabel $unit',
+                      style: TextStyle(
+                        fontSize: 16,
+                        color: theme.colorScheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ],
           );
@@ -169,6 +171,7 @@ class _WaterBowlPainter extends CustomPainter {
   final Color primaryColor;
   final Color successColor;
   final Color trackColor;
+  final Color innerColor;
   final bool isCompleted;
 
   _WaterBowlPainter({
@@ -177,136 +180,79 @@ class _WaterBowlPainter extends CustomPainter {
     required this.primaryColor,
     required this.successColor,
     required this.trackColor,
+    required this.innerColor,
     required this.isCompleted,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
-    final radius = size.width / 2;
-    final rect = Rect.fromCircle(center: center, radius: radius);
+    const stroke = 15.0;
+    final ringRadius = size.width / 2 - stroke / 2;
+    final innerRadius = size.width / 2 - stroke - 2;
+    final accent = isCompleted ? successColor : primaryColor;
 
-    // Save layer to avoid blending issues when clipping
-    canvas.save();
-    
-    // 1. Clip outer bowl boundary
-    final clipPath = Path()..addOval(rect);
-    canvas.clipPath(clipPath);
-
-    // 2. Draw background fill for empty bowl
-    final bgPaint = Paint()
-      ..color = trackColor.withOpacity(0.15);
-    canvas.drawCircle(center, radius, bgPaint);
-
-    // Subtle internal shadow/glow for bowl depth
-    final bowlDepthPaint = Paint()
-      ..shader = RadialGradient(
-        colors: [
-          Colors.transparent,
-          trackColor.withOpacity(0.2),
-        ],
-        stops: const [0.7, 1.0],
-      ).createShader(rect);
-    canvas.drawCircle(center, radius, bowlDepthPaint);
-
-    // 3. Draw Water Waves (Only if progress > 0)
-    if (progress > 0.0) {
-      // Calculate water level height
-      final double targetY = size.height - (progress * size.height);
-      
-      // Determine water colors based on target completion
-      final Color topWaterColor = isCompleted ? successColor : primaryColor;
-      
-      // Creating slightly darker bottom water colors for premium linear gradient
-      final Color bottomWaterColor = isCompleted 
-          ? successColor.withBlue(120).withGreen(180)
-          : primaryColor.withRed(15).withBlue(210);
-
-      // --- Draw Back Wave ---
-      final backWavePath = Path();
-      const int steps = 100;
-      final double waveHeight = 8.0 * (1.0 - (progress - 0.5).abs() * 1.5).clamp(0.2, 1.0);
-      
-      backWavePath.moveTo(0, targetY);
-      for (int i = 0; i <= steps; i++) {
-        final double x = (i / steps) * size.width;
-        final double y = targetY + math.sin(x * 2.0 * math.pi / size.width + wavePhase + math.pi) * waveHeight;
-        backWavePath.lineTo(x, y);
-      }
-      backWavePath.lineTo(size.width, size.height);
-      backWavePath.lineTo(0, size.height);
-      backWavePath.close();
-
-      final backWavePaint = Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            topWaterColor.withOpacity(0.4),
-            bottomWaterColor.withOpacity(0.4),
-          ],
-        ).createShader(rect);
-      canvas.drawPath(backWavePath, backWavePaint);
-
-      // --- Draw Front Wave ---
-      final frontWavePath = Path();
-      frontWavePath.moveTo(0, targetY);
-      for (int i = 0; i <= steps; i++) {
-        final double x = (i / steps) * size.width;
-        final double y = targetY + math.sin(x * 2.0 * math.pi / size.width - wavePhase) * waveHeight;
-        frontWavePath.lineTo(x, y);
-      }
-      frontWavePath.lineTo(size.width, size.height);
-      frontWavePath.lineTo(0, size.height);
-      frontWavePath.close();
-
-      final frontWavePaint = Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            topWaterColor,
-            bottomWaterColor,
-          ],
-        ).createShader(rect);
-      canvas.drawPath(frontWavePath, frontWavePaint);
-    }
-
-    // Restore layer
-    canvas.restore();
-
-    // 4. Draw outer rim (3D glass/plastic bowl effect)
-    final rimPaint = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [
-          Colors.white.withOpacity(0.6),
-          Colors.white.withOpacity(0.1),
-          trackColor.withOpacity(0.2),
-          trackColor.withOpacity(0.6),
-        ],
-        stops: const [0.0, 0.4, 0.6, 1.0],
-      ).createShader(rect)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 6.0;
-    canvas.drawCircle(center, radius - 3, rimPaint);
-
-    // Inner rim glow for visual pop
-    final innerRimPaint = Paint()
-      ..color = (isCompleted ? successColor : primaryColor).withOpacity(0.15)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.0;
-    canvas.drawCircle(center, radius - 6, innerRimPaint);
-
-    // Draw an extra glow halo for completion celebration
-    if (isCompleted) {
-      final glowPaint = Paint()
-        ..color = successColor.withOpacity(0.25)
+    // Track ring
+    canvas.drawCircle(
+      center,
+      ringRadius,
+      Paint()
+        ..color = trackColor
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 4.0;
-      canvas.drawCircle(center, radius + 4, glowPaint);
+        ..strokeWidth = stroke,
+    );
+
+    // Progress arc
+    if (progress > 0) {
+      canvas.drawArc(
+        Rect.fromCircle(center: center, radius: ringRadius),
+        -math.pi / 2,
+        2 * math.pi * progress.clamp(0.0, 1.0),
+        false,
+        Paint()
+          ..color = accent
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = stroke
+          ..strokeCap = StrokeCap.round,
+      );
     }
+
+    // Inner disc
+    final innerRect = Rect.fromCircle(center: center, radius: innerRadius);
+    canvas.save();
+    canvas.clipPath(Path()..addOval(innerRect));
+    canvas.drawCircle(center, innerRadius, Paint()..color = innerColor);
+
+    // Water: gentle waves along the bottom, rising with progress
+    final base = innerRect.bottom - innerRect.height * (0.14 + 0.5 * progress.clamp(0.0, 1.0));
+    final amp = 4.0;
+    for (final layer in [(0.45, math.pi, 0.0), (1.0, 0.0, 1.0)]) {
+      final path = Path()..moveTo(innerRect.left, innerRect.bottom);
+      for (double x = innerRect.left; x <= innerRect.right; x += 2) {
+        final y = base +
+            (layer.$3 * 6) +
+            math.sin((x - innerRect.left) / innerRect.width * 2 * math.pi +
+                    (layer.$3 == 0.0 ? wavePhase + layer.$2 : -wavePhase)) *
+                amp;
+        path.lineTo(x, y);
+      }
+      path
+        ..lineTo(innerRect.right, innerRect.bottom)
+        ..close();
+      canvas.drawPath(
+        path,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              accent.withValues(alpha: 0.55 * layer.$1),
+              const Color(0xFF1F7FC4).withValues(alpha: 0.95 * layer.$1),
+            ],
+          ).createShader(innerRect),
+      );
+    }
+    canvas.restore();
   }
 
   @override
@@ -316,6 +262,7 @@ class _WaterBowlPainter extends CustomPainter {
         oldDelegate.primaryColor != primaryColor ||
         oldDelegate.successColor != successColor ||
         oldDelegate.trackColor != trackColor ||
+        oldDelegate.innerColor != innerColor ||
         oldDelegate.isCompleted != isCompleted;
   }
 }

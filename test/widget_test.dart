@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:hydrio/ui/widgets/hydrio_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:hydrio/core/providers/hydrio_provider.dart';
@@ -39,13 +40,13 @@ void main() {
       await tester.pumpAndSettle();
 
       // Verify presence of AppBar text and Bottom Navigation Tab label
-      expect(find.text('Today'), findsNWidgets(2));
+      expect(find.text('TODAY'), findsOneWidget);
       
       // Verify quick add section exists
       expect(find.text('Quick add'), findsOneWidget);
 
       // Verify add water button exists
-      expect(find.text('Add Water'), findsOneWidget);
+      expect(find.text('+ ADD WATER'), findsOneWidget);
       print('WIDGET TEST 1: Passed!');
     });
 
@@ -74,10 +75,9 @@ void main() {
 
       // Verify presence of branding and text elements
       expect(find.text('Hydrio'), findsOneWidget);
-      expect(find.text('Stay hydrated, every day.'), findsOneWidget);
-      expect(find.text('Private · Offline · Simple'), findsOneWidget);
-      expect(find.text('Get Started'), findsOneWidget);
-      expect(find.text('Your data stays on your phone.'), findsOneWidget);
+      expect(find.text('Stay hydrated, everyday.'), findsOneWidget);
+      expect(find.text('Private. Offline. No account needed.'), findsOneWidget);
+      expect(find.text('GET STARTED'), findsOneWidget);
 
       print('WIDGET TEST 2: Passed!');
     });
@@ -105,14 +105,37 @@ void main() {
       await tester.pump(const Duration(milliseconds: 2600));
       await tester.pumpAndSettle();
 
+      // Tall viewport so the custom cup-size field and button stay on screen
+      tester.view.physicalSize = const Size(800, 1600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
       // Tap Get Started
-      await tester.tap(find.text('Get Started'));
+      await tester.tap(find.text('GET STARTED'));
       await tester.pumpAndSettle();
 
       // Verify Step 1 of 3
       expect(find.text('Step 1 of 3'), findsOneWidget);
       expect(find.text('Gender'), findsOneWidget);
       expect(find.text('Age'), findsOneWidget);
+
+      // ONB-006: Continue without a gender shows a validation message
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      expect(find.text('Step 1 of 3'), findsOneWidget);
+      expect(find.text('Please select your gender'), findsOneWidget);
+
+      // ONB-009 / ONB-010: out-of-range ages are rejected
+      await tester.tap(find.text('Female'));
+      await tester.pumpAndSettle();
+      for (final bad in ['12', '101']) {
+        await tester.enterText(find.byType(TextField), bad);
+        await tester.tap(find.text('Continue'));
+        await tester.pumpAndSettle();
+        expect(find.text('Step 1 of 3'), findsOneWidget);
+        expect(find.text('Age must be between 13 and 100'), findsOneWidget);
+      }
+      await tester.enterText(find.byType(TextField), '28');
 
       // Tap Continue to Step 2
       await tester.tap(find.text('Continue'));
@@ -129,16 +152,34 @@ void main() {
       expect(find.text('YOUR DAILY TARGET'), findsOneWidget);
       expect(find.text('Start Tracking'), findsOneWidget);
 
-      // Tap Start Tracking to complete onboarding
-      await tester.runAsync(() async {
+      // ONB-018 / ONB-019: custom cup size validation
+      await tester.tap(find.text('Custom'));
+      await tester.pumpAndSettle();
+      for (final bad in ['0', '99999']) {
+        await tester.enterText(find.byType(TextField), bad);
         await tester.tap(find.text('Start Tracking'));
-        await Future.delayed(const Duration(milliseconds: 100));
-      });
+        await tester.pumpAndSettle();
+        expect(find.text('Size must be between 1 and 2000 ml'), findsOneWidget);
+      }
+      await tester.enterText(find.byType(TextField), '330');
+      await tester.pumpAndSettle();
+
+      // Tap Start Tracking: explanation dialog comes before the OS prompt (ONB-023)
+      await tester.tap(find.text('Start Tracking'));
+      await tester.pumpAndSettle();
+      expect(find.text('Stay on track with reminders'), findsOneWidget);
+      await tester.tap(find.text('Continue'));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.runAsync(
+            () => Future.delayed(const Duration(milliseconds: 50)));
+      }
       await tester.pumpAndSettle();
 
       // Verify we are redirected to Today screen and tab label exists
-      expect(find.text('Today'), findsNWidgets(2));
+      expect(find.text('TODAY'), findsOneWidget);
       expect(provider.settings.onboardingComplete, isTrue);
+      expect(provider.settings.cupSizeMl, 330);
 
       print('WIDGET TEST 3: Passed!');
     });
@@ -164,16 +205,22 @@ void main() {
       await tester.pump();
 
       // Verify chips exist
-      expect(find.text('100 mL'), findsOneWidget);
-      expect(find.text('200 mL'), findsOneWidget);
-      expect(find.text('250 mL'), findsOneWidget);
-      expect(find.text('500 mL'), findsOneWidget);
+      expect(find.text('100ml'), findsOneWidget);
+      expect(find.text('200ml'), findsOneWidget);
+      expect(find.text('250ml'), findsOneWidget);
+      expect(find.text('500ml'), findsOneWidget);
       expect(find.text('Bottle'), findsOneWidget);
       expect(find.text('Custom'), findsOneWidget);
 
-      // Tap 100 mL preset chip
+      // Selecting a preset updates the amount display but does not log yet
+      await tester.tap(find.text('100ml'));
+      await tester.pumpAndSettle();
+      expect(find.text('100'), findsOneWidget);
+      expect(provider.todayLogs, isEmpty);
+
+      // Confirm with the + ADD button
       await tester.runAsync(() async {
-        await tester.tap(find.text('100 mL'));
+        await tester.tap(find.text('+ ADD'));
         await Future.delayed(const Duration(milliseconds: 100));
       });
       await tester.pumpAndSettle();
@@ -204,6 +251,7 @@ void main() {
       await tester.pump();
 
       // Tap Custom chip
+      await tester.ensureVisible(find.text('Custom'));
       await tester.tap(find.text('Custom'));
       await tester.pumpAndSettle();
 
@@ -211,28 +259,28 @@ void main() {
       expect(find.byType(TextField), findsOneWidget);
 
       // Button should be disabled because field is empty/invalid initially
-      final Finder addBtnFinder = find.widgetWithText(ElevatedButton, 'Add');
-      ElevatedButton addBtn = tester.widget<ElevatedButton>(addBtnFinder);
+      final Finder addBtnFinder = find.byType(GradientButton);
+      GradientButton addBtn = tester.widget<GradientButton>(addBtnFinder);
       expect(addBtn.onPressed, isNull);
 
       // Enter zero
       await tester.enterText(find.byType(TextField), '0');
       await tester.pumpAndSettle();
-      addBtn = tester.widget<ElevatedButton>(addBtnFinder);
+      addBtn = tester.widget<GradientButton>(addBtnFinder);
       expect(addBtn.onPressed, isNull);
       expect(find.text('Please enter a positive number'), findsOneWidget);
 
       // Enter out-of-range value 2500 mL
       await tester.enterText(find.byType(TextField), '2500');
       await tester.pumpAndSettle();
-      addBtn = tester.widget<ElevatedButton>(addBtnFinder);
+      addBtn = tester.widget<GradientButton>(addBtnFinder);
       expect(addBtn.onPressed, isNull);
       expect(find.text('Amount must be between 1 and 2000 ml'), findsOneWidget);
 
       // Enter valid custom value 350 mL
       await tester.enterText(find.byType(TextField), '350');
       await tester.pumpAndSettle();
-      addBtn = tester.widget<ElevatedButton>(addBtnFinder);
+      addBtn = tester.widget<GradientButton>(addBtnFinder);
       expect(addBtn.onPressed, isNotNull);
 
       // Tap the Add button
@@ -276,11 +324,12 @@ void main() {
       await tester.pump();
 
       // Tap on History tab in bottom navigation bar
-      await tester.tap(find.byIcon(Icons.bar_chart));
+      await tester.tap(find.byIcon(Icons.bar_chart_rounded));
       await tester.pumpAndSettle();
 
       // Verify we are on History screen
-      expect(find.text('History'), findsNWidgets(2));
+      expect(find.text('History'), findsOneWidget);
+      expect(find.text('HISTORY'), findsOneWidget);
 
       // Verify segmented control button segments
       expect(find.text('Daily'), findsOneWidget);
@@ -288,12 +337,12 @@ void main() {
       expect(find.text('Monthly'), findsOneWidget);
 
       // Verify stats cards
-      expect(find.text('Success'), findsOneWidget);
-      expect(find.text('Missed'), findsOneWidget);
-      expect(find.text('Avg/day'), findsOneWidget);
+      expect(find.text('Goal met'), findsOneWidget);
+      expect(find.text('Below goal'), findsOneWidget);
+      expect(find.text('Daily intake'), findsOneWidget);
 
       // Verify export button
-      expect(find.text('Export / Email summary'), findsOneWidget);
+      expect(find.text('Export/Email summary'), findsOneWidget);
 
       // Tap Daily segmented button
       await tester.tap(find.text('Daily'));
@@ -359,7 +408,7 @@ void main() {
       expect(find.textContaining('=== HYDRATION SUMMARY ==='), findsOneWidget);
 
       // Verify Share button is enabled since we have log data
-      final shareBtnFinder = find.text('Open share sheet');
+      final shareBtnFinder = find.text('OPEN SHARE SHEET');
       expect(shareBtnFinder, findsOneWidget);
 
       // Test email invalidation

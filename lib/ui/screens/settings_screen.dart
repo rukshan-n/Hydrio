@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import 'package:intl/intl.dart';
 import '../../core/providers/hydrio_provider.dart';
 import '../../core/models/settings_model.dart';
+import '../../core/utils/target_calculator.dart';
+import '../../core/utils/volume_utils.dart';
+import '../../core/theme/app_colors.dart';
+import '../widgets/hydrio_ui.dart';
+import 'privacy_about_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -36,23 +39,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return theme.colorScheme.error;
   }
 
-  // Recommendation calculator for automatic daily target
-  int _calculateRecommendedTarget(String gender, int age) {
-    int baseline = 2500;
-    if (gender.toLowerCase() == 'female') {
-      baseline = 2000;
-    } else if (gender.toLowerCase() == 'male') {
-      baseline = 3000;
-    }
-
-    if (age < 30) {
-      baseline += 100;
-    } else if (age > 55) {
-      baseline -= 100;
-    }
-    return baseline;
-  }
-
   // Handle Gender/Age changes with Manual Override checks
   Future<void> _handleGenderAgeChange(
     BuildContext context,
@@ -76,7 +62,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       );
 
       if (reset == true) {
-        final recTarget = _calculateRecommendedTarget(newSettings.gender, newSettings.age);
+        final recTarget = recommendedDailyTargetMl(newSettings.gender);
         await provider.updateSettings(newSettings.copyWith(
           dailyTargetMl: recTarget,
           manualOverride: false,
@@ -85,7 +71,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         await provider.updateSettings(newSettings);
       }
     } else {
-      final recTarget = _calculateRecommendedTarget(newSettings.gender, newSettings.age);
+      final recTarget = recommendedDailyTargetMl(newSettings.gender);
       await provider.updateSettings(newSettings.copyWith(
         dailyTargetMl: recTarget,
         manualOverride: false,
@@ -98,185 +84,280 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final theme = Theme.of(context);
     final provider = context.watch<HydrioProvider>();
     final settings = provider.settings;
-
-    // Unit string conversion
-    String displayUnit = 'mL';
-    if (settings.unit == 'l') {
-      displayUnit = 'L';
-    } else if (settings.unit == 'oz') {
-      displayUnit = 'fl oz';
-    }
+    final palette = AppPalette.of(context);
+    final isDarkMode = settings.theme == 'dark' ||
+        (settings.theme == 'system' &&
+            MediaQuery.platformBrightnessOf(context) == Brightness.dark);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text(
-          'Settings',
-          style: TextStyle(
-            fontSize: 28,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        elevation: 0,
-        backgroundColor: Colors.transparent,
-      ),
+      backgroundColor: Colors.transparent,
       body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: SingleChildScrollView(
-                physics: const BouncingScrollPhysics(),
-                padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 16.0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Preference Group List Card
-                    Container(
-                      decoration: BoxDecoration(
-                        color: _getPanelColor(theme),
-                        borderRadius: BorderRadius.circular(16.0),
-                      ),
-                      child: Column(
-                        children: [
-                          _buildSettingRow(
-                            label: 'Gender',
-                            value: settings.gender,
-                            onTap: () => _showGenderPicker(context, provider, settings),
-                          ),
-                          _buildDivider(theme),
-                          _buildSettingRow(
-                            label: 'Age',
-                            value: '${settings.age}',
-                            onTap: () => _showAgePicker(context, provider, settings),
-                          ),
-                          _buildDivider(theme),
-                          _buildSettingRow(
-                            label: 'Daily target',
-                            value: provider.formatVolume(settings.dailyTargetMl),
-                            onTap: () => _showDailyTargetPicker(context, provider, settings),
-                          ),
-                          _buildDivider(theme),
-                          _buildSettingRow(
-                            label: 'Reminder window',
-                            value: '${settings.wakeTime} – ${settings.sleepTime}',
-                            onTap: () => _showReminderWindowPicker(context, provider, settings),
-                          ),
-                          _buildDivider(theme),
-                          _buildSettingRow(
-                            label: 'Cup / bottle size',
-                            value: provider.formatVolume(settings.cupSizeMl),
-                            onTap: () => _showCupSizePicker(context, provider, settings),
-                          ),
-                          _buildDivider(theme),
-                          _buildSettingRow(
-                            label: 'Unit (mL/L)',
-                            value: displayUnit,
-                            onTap: () => _showUnitPicker(context, provider, settings),
-                          ),
-                          _buildDivider(theme),
-                          _buildSettingRow(
-                            label: 'Notifications',
-                            value: settings.notificationsOn ? 'On' : 'Off',
-                            onTap: () => _showNotificationsToggle(context, provider, settings),
-                          ),
-                          _buildDivider(theme),
-                          _buildSettingRow(
-                            label: 'Export email',
-                            value: settings.exportEmail.isNotEmpty
-                                ? settings.exportEmail
-                                : 'Not set',
-                            onTap: () => _showExportEmailPicker(context, provider, settings),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-
-                    // Destructive Clear History Action
-                    InkWell(
-                      onTap: () => _showClearHistoryConfirmation(context, provider),
-                      borderRadius: BorderRadius.circular(16.0),
-                      child: Container(
-                        height: 52,
-                        decoration: BoxDecoration(
-                          color: _getDangerColor(theme).withOpacity(0.1),
-                          borderRadius: BorderRadius.circular(16.0),
-                          border: Border.all(
-                            color: _getDangerColor(theme).withOpacity(0.3),
-                          ),
-                        ),
-                        alignment: Alignment.center,
-                        child: Text(
-                          'Clear local history',
-                          style: TextStyle(
-                            color: _getDangerColor(theme),
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
+        bottom: false,
+        child: SingleChildScrollView(
+          physics: const BouncingScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 110),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(left: 4, top: 6, bottom: 8),
+                child: Text(
+                  'Settings',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    color: palette.ink,
+                  ),
                 ),
               ),
-            ),
-            
-            // Pinned Privacy Note
-            Padding(
-              padding: const EdgeInsets.all(16.0),
-              child: Text(
+              _buildSectionTitle('Schedule', palette),
+              _buildGroup([
+                _buildSettingRow(
+                  icon: Icons.wc,
+                  label: 'Gender',
+                  value: settings.gender,
+                  onTap: () => _showGenderPicker(context, provider, settings),
+                ),
+                _buildSettingRow(
+                  icon: Icons.family_restroom,
+                  label: 'Age',
+                  value: '${settings.age}',
+                  onTap: () => _showAgePicker(context, provider, settings),
+                ),
+              ]),
+              _buildSectionTitle('Hydration Goals', palette),
+              _buildGroup([
+                _buildSettingRow(
+                  icon: Icons.local_drink,
+                  label: 'Daily Target',
+                  value: provider.formatVolume(settings.dailyTargetMl),
+                  onTap: () => _showDailyTargetPicker(context, provider, settings),
+                ),
+                _buildSettingRow(
+                  icon: Icons.alarm,
+                  label: 'Reminder window',
+                  value: '${settings.wakeTime}-${settings.sleepTime}',
+                  onTap: () => _showReminderWindowPicker(context, provider, settings),
+                ),
+                _buildSettingRow(
+                  icon: Icons.sports_bar,
+                  label: 'Cup/Bottle size',
+                  value: provider.formatVolume(settings.cupSizeMl),
+                  onTap: () => _showCupSizePicker(context, provider, settings),
+                ),
+              ]),
+              _buildSectionTitle('Preferences', palette),
+              _buildGroup([
+                _buildToggleRow(
+                  icon: Icons.straighten,
+                  label: 'Use litres',
+                  subtitle: 'Show values in litres instead of ml',
+                  value: settings.unit == 'l',
+                  onChanged: (v) =>
+                      provider.updateSettings(settings.copyWith(unit: v ? 'l' : 'ml')),
+                ),
+                _buildToggleRow(
+                  icon: Icons.notifications,
+                  label: 'Notifications',
+                  subtitle: 'Get reminders and updates',
+                  value: settings.notificationsOn,
+                  onChanged: (v) =>
+                      provider.updateSettings(settings.copyWith(notificationsOn: v)),
+                ),
+                _buildToggleRow(
+                  icon: Icons.notifications_off,
+                  label: 'Silent reminders',
+                  subtitle: 'Vibrate instead of sound',
+                  value: settings.silentReminders,
+                  onChanged: (v) =>
+                      provider.updateSettings(settings.copyWith(silentReminders: v)),
+                ),
+                _buildToggleRow(
+                  icon: Icons.nightlight_round,
+                  label: 'Dark mode',
+                  subtitle: 'Use dark theme',
+                  value: isDarkMode,
+                  onChanged: (v) =>
+                      provider.updateSettings(settings.copyWith(theme: v ? 'dark' : 'light')),
+                ),
+              ]),
+              _buildSectionTitle('More', palette),
+              _buildGroup([
+                _buildSettingRow(
+                  icon: Icons.mail_outline,
+                  label: 'Export email',
+                  value: settings.exportEmail.isNotEmpty ? settings.exportEmail : 'Not set',
+                  onTap: () => _showExportEmailPicker(context, provider, settings),
+                ),
+                _buildSettingRow(
+                  icon: Icons.verified_user_outlined,
+                  label: 'Privacy & About',
+                  value: '',
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const PrivacyAboutScreen()),
+                  ),
+                ),
+              ]),
+              const SizedBox(height: 20),
+              InkWell(
+                onTap: () => _showClearHistoryConfirmation(context, provider),
+                borderRadius: BorderRadius.circular(26),
+                child: Container(
+                  height: 52,
+                  decoration: BoxDecoration(
+                    color: _getDangerColor(theme).withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(26),
+                    border: Border.all(
+                      color: _getDangerColor(theme).withValues(alpha: 0.3),
+                    ),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    'Clear local history',
+                    style: TextStyle(
+                      color: _getDangerColor(theme),
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
                 'Your data stays on your phone.',
                 style: TextStyle(
-                  color: _getMutedColor(theme),
+                  color: palette.muted,
                   fontSize: 14,
                   fontWeight: FontWeight.w500,
                 ),
                 textAlign: TextAlign.center,
               ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSectionTitle(String text, AppPalette palette) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 14, 0, 8),
+        child: Text(
+          text,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: palette.muted,
+          ),
+        ),
+      );
+
+  Widget _buildGroup(List<Widget> rows) {
+    final theme = Theme.of(context);
+    final children = <Widget>[];
+    for (var i = 0; i < rows.length; i++) {
+      if (i > 0) children.add(_buildDivider(theme));
+      children.add(rows[i]);
+    }
+    return SoftCard(
+      radius: 20,
+      padding: EdgeInsets.zero,
+      child: Column(children: children),
+    );
+  }
+
+  // --- Setting Row Builder ---
+  Widget _buildSettingRow({
+    required IconData icon,
+    required String label,
+    required String value,
+    required VoidCallback onTap,
+  }) {
+    final palette = AppPalette.of(context);
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(20),
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 60),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: Row(
+          children: [
+            IconBadge(icon: icon, size: 38),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: palette.ink,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 15,
+                ),
+              ),
             ),
+            if (value.isNotEmpty)
+              Flexible(
+                child: Text(
+                  value,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: palette.muted,
+                    fontWeight: FontWeight.w500,
+                    fontSize: 14,
+                  ),
+                ),
+              ),
+            const SizedBox(width: 6),
+            Icon(Icons.chevron_right, size: 20, color: palette.muted),
           ],
         ),
       ),
     );
   }
 
-  // --- Setting Row Builder ---
-  Widget _buildSettingRow({
+  Widget _buildToggleRow({
+    required IconData icon,
     required String label,
-    required String value,
-    required VoidCallback onTap,
+    required String subtitle,
+    required bool value,
+    required ValueChanged<bool> onChanged,
   }) {
-    final theme = Theme.of(context);
+    final palette = AppPalette.of(context);
     return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(16.0),
+      onTap: () => onChanged(!value),
+      borderRadius: BorderRadius.circular(20),
       child: Container(
-        constraints: const BoxConstraints(minHeight: 52),
-        padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 14.0),
+        constraints: const BoxConstraints(minHeight: 64),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         child: Row(
           children: [
+            IconBadge(icon: icon, size: 38),
+            const SizedBox(width: 14),
             Expanded(
-              child: Text(
-                label,
-                style: TextStyle(
-                  color: _getInkColor(theme),
-                  fontWeight: FontWeight.w600,
-                  fontSize: 16,
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: TextStyle(
+                      color: palette.ink,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 15,
+                    ),
+                  ),
+                  Text(
+                    subtitle,
+                    style: TextStyle(color: palette.muted, fontSize: 12),
+                  ),
+                ],
               ),
             ),
-            Text(
-              value,
-              style: TextStyle(
-                color: _getMutedColor(theme),
-                fontWeight: FontWeight.w500,
-                fontSize: 16,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Icon(
-              Icons.chevron_right,
-              size: 20,
-              color: _getMutedColor(theme),
+            Switch(
+              value: value,
+              onChanged: onChanged,
+              activeThumbColor: Colors.white,
+              activeTrackColor: const Color(0xFF3F93F7),
+              inactiveThumbColor: Colors.white,
+              inactiveTrackColor: palette.divider,
+              trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
             ),
           ],
         ),
@@ -288,9 +369,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Divider(
       height: 1,
       thickness: 1,
+      indent: 66,
       color: theme.brightness == Brightness.light
-          ? Colors.black.withOpacity(0.04)
-          : Colors.white.withOpacity(0.04),
+          ? Colors.black.withValues(alpha: 0.05)
+          : Colors.white.withValues(alpha: 0.06),
     );
   }
 
@@ -561,11 +643,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               onSave: () {
                 Navigator.of(context).pop();
-                _handleGenderAgeChange(
-                  context,
-                  provider,
-                  settings.copyWith(age: localAge),
-                );
+                // Age does not affect the daily target, so just save it.
+                provider.updateSettings(settings.copyWith(age: localAge));
               },
             );
           },
@@ -586,13 +665,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     // Convert existing target for controller presentation
     final isOz = settings.unit == 'oz';
     final isL = settings.unit == 'l';
-    if (isL) {
-      targetController.text = (settings.dailyTargetMl / 1000.0).toStringAsFixed(1);
-    } else if (isOz) {
-      targetController.text = provider.toOz(settings.dailyTargetMl).toStringAsFixed(1);
-    } else {
-      targetController.text = '${settings.dailyTargetMl}';
-    }
+    targetController.text = mlToInputText(settings.dailyTargetMl, settings.unit);
 
     showDialog(
       context: context,
@@ -608,6 +681,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   TextField(
                     controller: targetController,
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                inputFormatters: decimalInputFormatters,
                     decoration: InputDecoration(
                       hintText: 'Enter target',
                       suffixText: provider.unitSuffix,
@@ -617,20 +691,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ),
                     onChanged: (val) {
-                      final double? parsed = double.tryParse(val);
+                      final double? parsed = parseDecimalInput(val);
                       if (parsed == null || parsed <= 0) {
                         setModalState(() => localError = 'Please enter a valid amount');
                         return;
                       }
 
-                      int ml;
-                      if (isL) {
-                        ml = (parsed * 1000).round();
-                      } else if (isOz) {
-                        ml = provider.toMl(parsed);
-                      } else {
-                        ml = parsed.round();
-                      }
+                      final ml = unitToMl(parsed, settings.unit);
 
                       if (ml < 500 || ml > 6000) {
                         // Dynamic bounds formatting based on user unit preference
@@ -651,17 +718,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ],
               ),
               onSave: () {
-                final double? parsed = double.tryParse(targetController.text);
+                final double? parsed = parseDecimalInput(targetController.text);
                 if (parsed == null || parsed <= 0) return;
 
-                int ml;
-                if (isL) {
-                  ml = (parsed * 1000).round();
-                } else if (isOz) {
-                  ml = provider.toMl(parsed);
-                } else {
-                  ml = parsed.round();
-                }
+                final ml = unitToMl(parsed, settings.unit);
 
                 if (ml < 500 || ml > 6000) return;
 
@@ -838,15 +898,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final TextEditingController controller = TextEditingController();
     String? localError;
 
-    final isOz = settings.unit == 'oz';
-    final isL = settings.unit == 'l';
-    if (isL) {
-      controller.text = (settings.cupSizeMl / 1000.0).toStringAsFixed(2);
-    } else if (isOz) {
-      controller.text = provider.toOz(settings.cupSizeMl).toStringAsFixed(1);
-    } else {
-      controller.text = '${settings.cupSizeMl}';
-    }
+    controller.text = mlToInputText(settings.cupSizeMl, settings.unit);
 
     showDialog(
       context: context,
@@ -858,6 +910,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               content: TextField(
                 controller: controller,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                inputFormatters: decimalInputFormatters,
                 decoration: InputDecoration(
                   hintText: 'Enter cup size',
                   suffixText: provider.unitSuffix,
@@ -867,20 +920,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
                 onChanged: (val) {
-                  final double? parsed = double.tryParse(val);
+                  final double? parsed = parseDecimalInput(val);
                   if (parsed == null || parsed <= 0) {
                     setModalState(() => localError = 'Must be a positive amount');
                     return;
                   }
 
-                  int ml;
-                  if (isL) {
-                    ml = (parsed * 1000).round();
-                  } else if (isOz) {
-                    ml = provider.toMl(parsed);
-                  } else {
-                    ml = parsed.round();
-                  }
+                  final ml = unitToMl(parsed, settings.unit);
 
                   if (ml <= 0) {
                     setModalState(() => localError = 'Cup size must be greater than 0');
@@ -890,122 +936,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 },
               ),
               onSave: () {
-                final double? parsed = double.tryParse(controller.text);
+                final double? parsed = parseDecimalInput(controller.text);
                 if (parsed == null || parsed <= 0) return;
 
-                int ml;
-                if (isL) {
-                  ml = (parsed * 1000).round();
-                } else if (isOz) {
-                  ml = provider.toMl(parsed);
-                } else {
-                  ml = parsed.round();
-                }
+                final ml = unitToMl(parsed, settings.unit);
 
                 if (ml <= 0) return;
 
                 provider.updateSettings(settings.copyWith(cupSizeMl: ml));
-                Navigator.of(context).pop();
-              },
-            );
-          },
-        );
-      },
-    );
-  }
-
-  // --- Unit Picker Modal ---
-  void _showUnitPicker(
-    BuildContext context,
-    HydrioProvider provider,
-    HydrioSettings settings,
-  ) {
-    String localUnit = settings.unit;
-    final List<Map<String, String>> units = [
-      {'value': 'ml', 'display': 'mL (Milliliters)'},
-      {'value': 'l', 'display': 'L (Liters)'},
-      {'value': 'oz', 'display': 'fl oz (Ounces)'},
-    ];
-
-    showDialog(
-      context: context,
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            return _buildDialogWrapper(
-              title: 'Select Unit',
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: units.map((u) {
-                  final isSelected = localUnit == u['value'];
-                  return RadioListTile<String>(
-                    title: Text(
-                      u['display']!,
-                      style: TextStyle(
-                        color: _getInkColor(Theme.of(context)),
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    value: u['value']!,
-                    groupValue: localUnit,
-                    activeColor: Theme.of(context).colorScheme.primary,
-                    onChanged: (val) {
-                      if (val != null) {
-                        setModalState(() => localUnit = val);
-                      }
-                    },
-                  );
-                }).toList(),
-              ),
-              onSave: () {
-                provider.updateSettings(settings.copyWith(unit: localUnit));
-                Navigator.of(context).pop();
-              },
-            );
-          },
-        );
-      },
-    );
-  }
-
-  // --- Notifications Toggle Modal ---
-  void _showNotificationsToggle(
-    BuildContext context,
-    HydrioProvider provider,
-    HydrioSettings settings,
-  ) {
-    bool localOn = settings.notificationsOn;
-
-    showDialog(
-      context: context,
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            return _buildDialogWrapper(
-              title: 'Hydration Reminders',
-              content: SegmentedButton<bool>(
-                showSelectedIcon: false,
-                style: SegmentedButton.styleFrom(
-                  backgroundColor: _getPanelColor(Theme.of(context)),
-                  selectedBackgroundColor: Theme.of(context).colorScheme.primary,
-                  selectedForegroundColor: Colors.white,
-                  foregroundColor: _getMutedColor(Theme.of(context)),
-                  side: BorderSide.none,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12.0),
-                  ),
-                ),
-                segments: const [
-                  ButtonSegment(value: true, label: Text('On')),
-                  ButtonSegment(value: false, label: Text('Off')),
-                ],
-                selected: {localOn},
-                onSelectionChanged: (selection) {
-                  setModalState(() => localOn = selection.first);
-                },
-              ),
-              onSave: () {
-                provider.updateSettings(settings.copyWith(notificationsOn: localOn));
                 Navigator.of(context).pop();
               },
             );

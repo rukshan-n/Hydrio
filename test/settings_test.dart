@@ -48,7 +48,7 @@ void main() {
       expect(find.text('Female'), findsOneWidget);
       expect(find.text('Age'), findsOneWidget);
       expect(find.text('28'), findsOneWidget);
-      expect(find.text('Daily target'), findsOneWidget);
+      expect(find.text('Daily Target'), findsOneWidget);
       expect(find.text('2200 ml'), findsOneWidget); // volume formatted
       expect(find.text('Clear local history'), findsOneWidget);
       expect(find.text('Your data stays on your phone.'), findsOneWidget);
