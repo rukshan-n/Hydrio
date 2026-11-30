@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:hydrio/ui/widgets/hydrio_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -423,6 +424,56 @@ void main() {
 
 
       print('WIDGET TEST 7: Passed!');
+    });
+
+    testWidgets('ExportSummaryScreen anchors the share sheet to the share button', (WidgetTester tester) async {
+      databaseFactory = databaseFactoryFfi;
+      SharedPreferences.setMockInitialValues({'onboarding_complete': true});
+
+      const shareChannel = MethodChannel('dev.fluttercommunity.plus/share');
+      final calls = <MethodCall>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(shareChannel, (call) async {
+        calls.add(call);
+        return 'success';
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(shareChannel, null));
+
+      final provider = HydrioProvider();
+      await tester.runAsync(() async {
+        await provider.initialize();
+        await provider.resetAllData();
+        // No email, so the screen goes straight to the share sheet.
+        await provider.updateExportEmail('');
+        await provider.logDrink(250);
+      });
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider<HydrioProvider>.value(
+          value: provider,
+          child: const MaterialApp(
+            home: ExportSummaryScreen(initialPeriod: 'daily'),
+          ),
+        ),
+      );
+
+      await tester.runAsync(() async {
+        await tester.pump();
+        for (int i = 0; i < 5; i++) {
+          await Future.delayed(const Duration(milliseconds: 100));
+          await tester.pump();
+        }
+      });
+
+      await tester.ensureVisible(find.text('OPEN SHARE SHEET'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OPEN SHARE SHEET'));
+      await tester.pumpAndSettle();
+
+      expect(calls, hasLength(1));
+      final args = calls.single.arguments as Map;
+      expect(args['originWidth'], greaterThan(0));
+      expect(args['originHeight'], greaterThan(0));
     });
   });
 }

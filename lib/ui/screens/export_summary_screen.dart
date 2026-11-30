@@ -28,6 +28,7 @@ class _ExportSummaryScreenState extends State<ExportSummaryScreen> {
   String _selectedFormat = 'Email text';
   String? _tempFilePath;
   late ScrollController _previewScrollController;
+  final GlobalKey _shareButtonKey = GlobalKey();
 
   // Formatted data states
   List<DailySummary> _summaries = [];
@@ -145,7 +146,17 @@ class _ExportSummaryScreenState extends State<ExportSummaryScreen> {
 
   bool get _hasData => _summaries.isNotEmpty || _logs.isNotEmpty;
 
+  /// On-screen bounds of the share button, used to anchor the iOS share sheet.
+  Rect? _shareButtonRect() {
+    final box = _shareButtonKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return null;
+    final screen = Offset.zero & MediaQuery.sizeOf(context);
+    // iOS rejects an anchor that extends beyond the screen.
+    return (box.localToGlobal(Offset.zero) & box.size).intersect(screen);
+  }
+
   Future<void> _onSharePressed() async {
+    final shareOrigin = _shareButtonRect();
     final provider = Provider.of<HydrioProvider>(context, listen: false);
     final unit = provider.settings.unit;
     final email = _emailController.text.trim();
@@ -184,7 +195,7 @@ class _ExportSummaryScreenState extends State<ExportSummaryScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
-              'No mail app is set up on this device. Opening the share sheet instead.',
+              'No mail app is set up on this device. Choose another app to send your summary.',
             ),
           ),
         );
@@ -207,6 +218,7 @@ class _ExportSummaryScreenState extends State<ExportSummaryScreen> {
           logs: _logs,
           unit: unit,
           subjectEmail: email,
+          sharePositionOrigin: shareOrigin,
         );
       } else {
         // Email text share
@@ -214,14 +226,18 @@ class _ExportSummaryScreenState extends State<ExportSummaryScreen> {
         await ExportHelper.shareContent(
           text: _previewText,
           subject: subject,
+          sharePositionOrigin: shareOrigin,
         );
       }
     } catch (e) {
+      debugPrint('Export share failed: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: const Text(
-              'Could not open the share options. Please try again.',
+            content: Text(
+              _selectedFormat == 'CSV file'
+                  ? 'Your CSV file could not be shared. Please try again.'
+                  : 'Your summary could not be shared. You can copy it from the preview instead.',
             ),
             backgroundColor: Theme.of(context).colorScheme.error,
           ),
@@ -442,6 +458,7 @@ class _ExportSummaryScreenState extends State<ExportSummaryScreen> {
                             const SizedBox(height: 22),
 
                             GradientButton(
+                              key: _shareButtonKey,
                               label: 'OPEN SHARE SHEET',
                               icon: Icons.north_east,
                               onPressed: _hasData ? _onSharePressed : null,

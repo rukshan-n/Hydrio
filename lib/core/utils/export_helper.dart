@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show Rect;
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -14,6 +15,7 @@ class ExportHelper {
     required List<DrinkLog> logs,
     required String unit,
     String? subjectEmail,
+    Rect? sharePositionOrigin,
   }) async {
     final csvContent = generateCsvContent(
       summaries: summaries,
@@ -32,6 +34,7 @@ class ExportHelper {
       [xFile],
       text: 'Here is my Hydrio water log export.',
       subject: 'Hydrio Water Intake Export',
+      sharePositionOrigin: sharePositionOrigin,
     );
   }
 
@@ -188,13 +191,18 @@ class ExportHelper {
   }
 
   /// Shares plain text using share_plus.
+  ///
+  /// [sharePositionOrigin] anchors the share sheet. iPad and newer iOS
+  /// versions reject the request without it.
   static Future<void> shareContent({
     required String text,
     required String subject,
+    Rect? sharePositionOrigin,
   }) async {
     await Share.share(
       text,
       subject: subject,
+      sharePositionOrigin: sharePositionOrigin,
     );
   }
 
