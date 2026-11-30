@@ -45,6 +45,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _checkRollover();
+      context.read<HydrioProvider>().refreshReminders();
     }
   }
 

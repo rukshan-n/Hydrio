@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -31,6 +32,9 @@ void main() async {
   if (provider.settings.onboardingComplete) {
     notificationService.requestPermissions();
   }
+
+  // Not awaited, so scheduling does not delay the first frame.
+  unawaited(provider.refreshReminders());
 
   runApp(
     ChangeNotifierProvider<HydrioProvider>.value(

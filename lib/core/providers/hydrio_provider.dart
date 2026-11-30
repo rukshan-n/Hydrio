@@ -214,6 +214,21 @@ class HydrioProvider with ChangeNotifier {
     );
   }
 
+  /// Reloads today's progress and replaces all pending reminders.
+  ///
+  /// Called on app launch and resume. Reminders are only scheduled a few days
+  /// ahead, so this tops them up and follows the current time zone.
+  Future<void> refreshReminders() async {
+    if (!_settings.onboardingComplete) return;
+    try {
+      await loadTodayData();
+      await _rescheduleReminders();
+    } catch (e) {
+      // Reminders must never stop the app from starting or resuming.
+      debugPrint('Could not refresh reminders: $e');
+    }
+  }
+
   /// Logs a drink with a given volume. If null, logs default cup size.
   Future<void> logDrink([int? amountMl]) async {
     final logAmount = amountMl ?? _settings.cupSizeMl;
