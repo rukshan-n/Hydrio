@@ -39,44 +39,42 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return theme.colorScheme.error;
   }
 
-  // Handle Gender/Age changes with Manual Override checks
-  Future<void> _handleGenderAgeChange(
-    BuildContext context,
+  // A new gender changes the recommended target, so the user always decides
+  // whether to apply it.
+  Future<void> _handleGenderChange(
     HydrioProvider provider,
-    HydrioSettings newSettings,
+    String gender,
   ) async {
-    final oldSettings = provider.settings;
-    if (oldSettings.manualOverride) {
-      // Show confirmation dialog to reset daily target
-      final bool? reset = await showDialog<bool>(
+    if (gender == provider.settings.gender) return;
+
+    final currentTarget = provider.calculatedDailyTarget;
+    final recommendedTarget = recommendedDailyTargetMl(gender);
+    var useRecommended = true;
+
+    // Nothing to ask if the target already matches the recommendation.
+    if (currentTarget != recommendedTarget) {
+      final answer = await showDialog<bool>(
         context: context,
+        barrierDismissible: false,
         builder: (context) => _buildConfirmDialog(
           context,
-          title: 'Reset Daily Target?',
+          title: 'Update Daily Target?',
           message:
-              'You previously configured a custom daily target. Would you like to reset it to the recommended automatic target based on your new profile?',
-          confirmLabel: 'Reset to Auto',
-          cancelLabel: 'Keep Custom',
+              'The recommended daily target for your new gender setting ($gender) is ${provider.formatVolume(recommendedTarget)}. Your current target is ${provider.formatVolume(currentTarget)}. Do you want to update it?',
+          confirmLabel: 'Update',
+          cancelLabel: 'Keep Current',
           isDestructive: false,
         ),
       );
-
-      if (reset == true) {
-        final recTarget = recommendedDailyTargetMl(newSettings.gender);
-        await provider.updateSettings(newSettings.copyWith(
-          dailyTargetMl: recTarget,
-          manualOverride: false,
-        ));
-      } else {
-        await provider.updateSettings(newSettings);
-      }
-    } else {
-      final recTarget = recommendedDailyTargetMl(newSettings.gender);
-      await provider.updateSettings(newSettings.copyWith(
-        dailyTargetMl: recTarget,
-        manualOverride: false,
-      ));
+      useRecommended = answer == true;
     }
+
+    // A kept target is stored as a manual one so it is not recalculated.
+    await provider.updateSettings(provider.settings.copyWith(
+      gender: gender,
+      dailyTargetMl: useRecommended ? recommendedTarget : currentTarget,
+      manualOverride: !useRecommended,
+    ));
   }
 
   @override
@@ -585,11 +583,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               onSave: () {
                 Navigator.of(context).pop();
-                _handleGenderAgeChange(
-                  context,
-                  provider,
-                  settings.copyWith(gender: localGender),
-                );
+                _handleGenderChange(provider, localGender);
               },
             );
           },

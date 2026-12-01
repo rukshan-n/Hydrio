@@ -87,6 +87,91 @@ void main() {
       });
     });
 
+    /// Opens the gender picker on a Female profile and saves "Male".
+    Future<HydrioProvider> changeGenderToMale(
+      WidgetTester tester, {
+      int target = 2200,
+      bool manualOverride = false,
+    }) async {
+      databaseFactory = databaseFactoryFfi;
+      SharedPreferences.setMockInitialValues({
+        'onboarding_complete': true,
+        'gender': 'Female',
+        'daily_target_ml': target,
+        'manual_override': manualOverride,
+        'unit': 'ml',
+      });
+
+      final provider = HydrioProvider();
+      await tester.runAsync(provider.initialize);
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider<HydrioProvider>.value(
+          value: provider,
+          child: const MaterialApp(home: SettingsScreen()),
+        ),
+      );
+
+      await tester.tap(find.text('Gender'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Male'));
+      await tester.pump();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      return provider;
+    }
+
+    /// Taps a dialog button and waits for the settings to be saved.
+    Future<void> answer(WidgetTester tester, String label) async {
+      await tester.runAsync(() async {
+        await tester.tap(find.text(label));
+        await Future.delayed(const Duration(milliseconds: 300));
+      });
+      await tester.pumpAndSettle();
+    }
+
+    for (final manualOverride in [false, true]) {
+      final kind = manualOverride ? 'custom' : 'automatic';
+
+      testWidgets('Changing gender asks before updating an $kind target',
+          (WidgetTester tester) async {
+        final provider = await changeGenderToMale(tester,
+            manualOverride: manualOverride);
+
+        expect(find.text('Update Daily Target?'), findsOneWidget);
+        // Nothing is saved until the user answers.
+        expect(provider.settings.gender, 'Female');
+
+        await answer(tester, 'Update');
+
+        expect(provider.settings.gender, 'Male');
+        expect(provider.calculatedDailyTarget, 3000);
+        expect(provider.settings.manualOverride, false);
+      });
+
+      testWidgets('Changing gender can keep an $kind target',
+          (WidgetTester tester) async {
+        final provider = await changeGenderToMale(tester,
+            manualOverride: manualOverride);
+
+        await answer(tester, 'Keep Current');
+
+        expect(provider.settings.gender, 'Male');
+        expect(provider.calculatedDailyTarget, 2200);
+        expect(provider.settings.manualOverride, true);
+      });
+    }
+
+    testWidgets('Tapping outside the target question does not dismiss it',
+        (WidgetTester tester) async {
+      await changeGenderToMale(tester);
+
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Update Daily Target?'), findsOneWidget);
+    });
+
     testWidgets('Liters unit setting formatting', (WidgetTester tester) async {
       databaseFactory = databaseFactoryFfi;
       SharedPreferences.setMockInitialValues({

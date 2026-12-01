@@ -406,7 +406,7 @@ void main() {
       expect(find.text('CSV file'), findsOneWidget);
 
       // Verify preview area renders text
-      expect(find.textContaining('=== HYDRATION SUMMARY ==='), findsOneWidget);
+      expect(find.textContaining('HYDRIO · WEEKLY SUMMARY'), findsOneWidget);
 
       // Verify Share button is enabled since we have log data
       final shareBtnFinder = find.text('OPEN SHARE SHEET');

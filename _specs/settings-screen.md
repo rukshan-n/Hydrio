@@ -67,7 +67,8 @@ All rows directly read from and write to the state management layer (`SettingsPr
 - **Reactive Preferences Sync**:
   - Modifying any value in settings writes directly to the local settings store (backed by SharedPreferences) and updates the local state in the provider.
 - **Dynamic Target Calculations**:
-  - Changing **Gender** or **Age** recomputes `daily_target_ml` using the standard algorithm, *unless* the user has set a manual override (`settings.manual_override == true`).
+  - Changing **Gender** always asks whether to update the daily target to the recommended value for the new gender (see below). No prompt appears if the current target already equals it.
+  - Changing **Age** does not change the daily target.
   - Changing the **Daily target** directly sets `settings.manual_override = true` and saves the user's manual target value.
 - **Unit Display Format Mapping**:
   - The database records intake volumes in **mL** only.
@@ -139,10 +140,10 @@ The Settings screen complies with the theme requirements defined in [AGENTS.md](
 ## Edge Cases & Accessibility
 
 - **Manual Target Override Safeguard**:
-  - If a user previously configured a manual target (`settings.manual_override == true`), changing **Gender** or **Age** should **not** silently overwrite the manual value.
-  - The application must display a prompt: *"Would you like to reset your daily target to the recommended automatic target based on your updated settings?"*
-    - **Reset**: Sets `settings.manual_override = false`, recalculates, and saves.
-    - **Keep**: Preserves the existing manual target and keeps `manual_override = true`.
+  - Changing **Gender** must **not** silently overwrite the daily target, whether or not a manual target is set.
+  - The application displays an *"Update Daily Target?"* prompt showing the recommended and current targets. It cannot be dismissed by tapping outside it.
+    - **Update**: Sets `settings.manual_override = false`, recalculates, and saves.
+    - **Keep Current**: Preserves the current target and sets `manual_override = true`.
 - **Mid-Day History Clearing**:
   - If the user clears history during the day, the screen must immediately trigger state reload.
   - This resets today's total consumed intake to `0` and updates the Today screen's circular progress ring to `0%` instantly, without requiring an application restart.
