@@ -277,35 +277,48 @@ class _SettingsScreenState extends State<SettingsScreen> {
       child: Container(
         constraints: const BoxConstraints(minHeight: 60),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        child: Row(
-          children: [
-            IconBadge(icon: icon, size: 38),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Text(
-                label,
-                style: TextStyle(
-                  color: palette.ink,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 15,
-                ),
-              ),
-            ),
-            if (value.isNotEmpty)
-              Flexible(
+        child: LayoutBuilder(
+          builder: (context, constraints) => Row(
+            children: [
+              IconBadge(icon: icon, size: 38),
+              const SizedBox(width: 14),
+              // The label takes the spare width, which keeps the value and
+              // arrow against the right edge.
+              Expanded(
                 child: Text(
-                  value,
-                  overflow: TextOverflow.ellipsis,
+                  label,
                   style: TextStyle(
-                    color: palette.muted,
-                    fontWeight: FontWeight.w500,
-                    fontSize: 14,
+                    color: palette.ink,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 15,
                   ),
                 ),
               ),
-            const SizedBox(width: 6),
-            Icon(Icons.chevron_right, size: 20, color: palette.muted),
-          ],
+              if (value.isNotEmpty) ...[
+                const SizedBox(width: 12),
+                // Capped so that a long value, such as an email address,
+                // cannot squeeze out the label.
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: constraints.maxWidth * 0.45,
+                  ),
+                  child: Text(
+                    value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.end,
+                    style: TextStyle(
+                      color: palette.muted,
+                      fontWeight: FontWeight.w500,
+                      fontSize: 14,
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(width: 6),
+              Icon(Icons.chevron_right, size: 20, color: palette.muted),
+            ],
+          ),
         ),
       ),
     );
@@ -383,7 +396,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }) {
     final theme = Theme.of(context);
     return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16.0)),
+      shape: theme.dialogTheme.shape ??
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(16.0)),
       backgroundColor: theme.scaffoldBackgroundColor,
       child: Padding(
         padding: const EdgeInsets.all(24.0),
@@ -459,7 +473,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final confirmColor = isDestructive ? _getDangerColor(theme) : theme.colorScheme.primary;
 
     return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16.0)),
+      shape: theme.dialogTheme.shape ??
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(16.0)),
       backgroundColor: theme.scaffoldBackgroundColor,
       child: Padding(
         padding: const EdgeInsets.all(24.0),

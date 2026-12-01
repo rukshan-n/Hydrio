@@ -175,6 +175,18 @@ class AppTheme {
         ),
       ),
       dividerTheme: DividerThemeData(color: palette.divider, thickness: 1),
+      // Dark dialogs blend into the dimmed screen behind them without an edge.
+      // Light dialogs already stand out, so they keep their default.
+      dialogTheme: brightness == Brightness.dark
+          ? DialogThemeData(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(_radius),
+                side: BorderSide(
+                  color: palette.muted.withValues(alpha: 0.4),
+                ),
+              ),
+            )
+          : null,
     );
   }
 }
