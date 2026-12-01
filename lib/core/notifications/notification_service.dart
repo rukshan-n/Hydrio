@@ -98,6 +98,22 @@ class NotificationService {
     return templates[variant % templates.length];
   }
 
+  /// The amount a reminder at [time] reports as left. Progress and today's
+  /// target apply to today only; a later day starts from [laterTargetMl].
+  static int reminderRemainingMl({
+    required DateTime time,
+    required DateTime now,
+    required int todayTargetMl,
+    required int laterTargetMl,
+    required int consumedTodayMl,
+  }) {
+    final isToday = time.year == now.year &&
+        time.month == now.month &&
+        time.day == now.day;
+    if (!isToday) return laterTargetMl;
+    return (todayTargetMl - consumedTodayMl).clamp(0, todayTargetMl);
+  }
+
   /// Returns the upcoming reminder times for today and the next two days,
   /// from wake time to sleep time in steps of [intervalMin].
   ///
@@ -146,7 +162,7 @@ class NotificationService {
   /// [consumedTodayMl] and [targetMl] let each reminder state how much is
   /// left. Reminders later today use the amount left when scheduling (they are
   /// rescheduled whenever a drink is logged); reminders on later days start
-  /// from the full target.
+  /// from [laterTargetMl], which defaults to [targetMl].
   ///
   /// Calls run one at a time, in order, so that overlapping requests cannot
   /// mix their reminders.
@@ -154,6 +170,7 @@ class NotificationService {
     HydrioSettings settings, {
     int consumedTodayMl = 0,
     int? targetMl,
+    int? laterTargetMl,
     String Function(int ml)? format,
   }) {
     if (!_initialized) return Future.value();
@@ -162,6 +179,7 @@ class NotificationService {
         settings,
         consumedTodayMl: consumedTodayMl,
         targetMl: targetMl,
+        laterTargetMl: laterTargetMl,
         format: format,
       ),
     );
@@ -174,6 +192,7 @@ class NotificationService {
     HydrioSettings settings, {
     required int consumedTodayMl,
     int? targetMl,
+    int? laterTargetMl,
     String Function(int ml)? format,
   }) async {
     // Always clear existing reminders first to avoid overlap/duplication
@@ -229,12 +248,13 @@ class NotificationService {
     );
 
     for (final time in times) {
-      // The amount left applies to today only; a new day starts from zero.
-      final isToday = time.year == now.year &&
-          time.month == now.month &&
-          time.day == now.day;
-      final remainingMl =
-          isToday ? (goalMl - consumedTodayMl).clamp(0, goalMl) : goalMl;
+      final remainingMl = reminderRemainingMl(
+        time: time,
+        now: now,
+        todayTargetMl: goalMl,
+        laterTargetMl: laterTargetMl ?? goalMl,
+        consumedTodayMl: consumedTodayMl,
+      );
       final message = buildReminderMessage(
         variant: notificationId,
         remainingMl: remainingMl,

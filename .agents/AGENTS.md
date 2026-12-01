@@ -53,6 +53,11 @@ lib/
 - `total_ml` (INTEGER NOT NULL)
 - `completion_pct` (REAL NOT NULL)
 - `status` (TEXT NOT NULL) - `"success"` or `"missed"`
+- `exercise_minutes` (INTEGER NOT NULL DEFAULT 0) - 0 to 240
+- `hot_day` (INTEGER NOT NULL DEFAULT 0) - 0 or 1
+- `extra_ml` (INTEGER NOT NULL DEFAULT 0) - water added by adjustments; the base target is `target_ml - extra_ml`
+
+The schema is at version 2 (`DbHelper.schemaVersion`); version 1 databases are upgraded in place.
 
 ---
 

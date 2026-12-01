@@ -48,13 +48,17 @@ class ExportHelper {
 
     // 1. Daily Summaries Section
     buffer.writeln('=== DAILY SUMMARIES ===');
-    buffer.writeln('Date,Target ($unit),Total Intake ($unit),Completion,Status');
+    buffer.writeln('Date,Target ($unit),Total Intake ($unit),Completion,Status,'
+        'Exercise (min),Hot Day,Extra ($unit)');
 
     for (final summary in summaries) {
       final target = formatExportAmount(summary.targetMl, unit);
       final total = formatExportAmount(summary.totalMl, unit);
       final percentage = '${(summary.completionPct * 100).toStringAsFixed(1)}%';
-      buffer.writeln('${summary.dayKey},$target,$total,$percentage,${summary.status}');
+      final hotDay = summary.hotDay ? 'yes' : 'no';
+      final extra = formatExportAmount(summary.extraMl, unit);
+      buffer.writeln('${summary.dayKey},$target,$total,$percentage,${summary.status},'
+          '${summary.exerciseMinutes},$hotDay,$extra');
     }
 
     buffer.writeln(); // Blank line separator
@@ -102,6 +106,10 @@ class ExportHelper {
       buffer.writeln();
       buffer.writeln(_heading('OVERVIEW'));
       buffer.writeln('🎯 Daily target: ${amount(summary.targetMl)}');
+      final note = _adjustmentNote(summary, amount);
+      if (note != null) {
+        buffer.writeln('➕ $note');
+      }
       buffer.writeln('🥤 Total consumed: ${amount(summary.totalMl)}');
       if (remainingMl > 0) {
         buffer.writeln('💦 Remaining: ${amount(remainingMl)}');
@@ -154,6 +162,10 @@ class ExportHelper {
             '${_statusIcon(s, todayStr)} ${_prettyDate(s.dayKey)} · ${_statusLabel(s, todayStr)}');
         buffer.writeln(
             '      ${formatExportAmount(s.totalMl, unit)} of ${amount(s.targetMl)} (${_percent(s.completionPct)})');
+        final note = _adjustmentNote(s, amount);
+        if (note != null) {
+          buffer.writeln('      $note');
+        }
       }
       buffer.writeln();
       buffer.writeln(_heading('DRINK LOG'));
@@ -176,6 +188,19 @@ class ExportHelper {
     buffer.writeln();
     buffer.writeln('💙 Sent from Hydrio - Stay hydrated, every day.');
     return buffer.toString();
+  }
+
+  /// "Includes +1050 ml: 45 min exercise, hot day", or null when nothing was
+  /// added to the day's target.
+  static String? _adjustmentNote(
+      DailySummary summary, String Function(int ml) amount) {
+    if (summary.extraMl <= 0) return null;
+    final reasons = [
+      if (summary.exerciseMinutes > 0)
+        '${summary.exerciseMinutes} min exercise',
+      if (summary.hotDay) 'hot day',
+    ];
+    return 'Includes +${amount(summary.extraMl)}: ${reasons.join(', ')}';
   }
 
   /// "Wed, 8 Jul 2026" for a "yyyy-MM-dd" key.

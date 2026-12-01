@@ -5,6 +5,8 @@ import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import '../../core/providers/hydrio_provider.dart';
 import 'add_water_screen.dart';
+import '../widgets/adjust_today_card.dart';
+import '../widgets/adjust_today_sheet.dart';
 import '../widgets/water_bowl.dart';
 import '../widgets/hydrio_ui.dart';
 import '../../core/theme/app_colors.dart';
@@ -66,6 +68,25 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _openAdjustSheet() async {
+    final provider = context.read<HydrioProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+    final result = await showAdjustTodaySheet(context);
+    if (result == null || !mounted) return;
+
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          result.isAdjusted
+              ? "Today's goal is now ${provider.formatVolume(result.targetMl)}. "
+                  'Sip at your own pace! 💧'
+              : 'Back to your usual goal.',
+        ),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
   String _greeting() {
     final h = DateTime.now().hour;
     if (h < 12) return 'Good Morning';
@@ -80,7 +101,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
 
     final summary = provider.todaySummary;
     final totalConsumed = summary?.totalMl ?? 0;
-    final dailyTarget = provider.calculatedDailyTarget;
+    final dailyTarget = provider.todayTargetMl;
     final percentage = dailyTarget > 0 ? (totalConsumed / dailyTarget) : 0.0;
     final remaining = (dailyTarget - totalConsumed).clamp(0, dailyTarget);
 
@@ -208,6 +229,14 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
                         Icon(Icons.chevron_right, color: palette.ink),
                       ],
                     ),
+                  ),
+                  const SizedBox(height: 14),
+                  AdjustTodayCard(
+                    exerciseMinutes: provider.todayExerciseMinutes,
+                    hotDay: provider.todayHotDay,
+                    breakdown: provider.todayBreakdown,
+                    formatVolume: provider.formatVolume,
+                    onTap: _openAdjustSheet,
                   ),
                   const SizedBox(height: 22),
                   Text(
