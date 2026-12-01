@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'today_screen.dart';
 import 'history_screen.dart';
 import 'settings_screen.dart';
+import '../widgets/hydrio_ui.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -27,8 +28,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    
     final List<Widget> pages = [
       TodayScreen(onSettingsTap: _navigateToSettings),
       const HistoryScreen(),
@@ -36,29 +35,17 @@ class _HomeScreenState extends State<HomeScreen> {
     ];
 
     return Scaffold(
-      body: IndexedStack(
-        index: _selectedIndex,
-        children: pages,
+      extendBody: true,
+      backgroundColor: Colors.transparent,
+      body: HydrioBackground(
+        child: IndexedStack(
+          index: _selectedIndex,
+          children: pages,
+        ),
       ),
-      bottomNavigationBar: BottomNavigationBar(
+      bottomNavigationBar: HydrioNavBar(
         currentIndex: _selectedIndex,
         onTap: _onItemTapped,
-        selectedItemColor: theme.colorScheme.primary,
-        unselectedItemColor: theme.colorScheme.onSurfaceVariant,
-        items: const [
-          BottomNavigationBarItem(
-            icon: Icon(Icons.water_drop),
-            label: 'Today',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.bar_chart),
-            label: 'History',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.settings),
-            label: 'Settings',
-          ),
-        ],
       ),
     );
   }

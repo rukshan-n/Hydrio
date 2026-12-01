@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -25,8 +26,15 @@ void main() async {
   final provider = HydrioProvider();
   await provider.initialize();
 
-  // Request permissions in background (non-blocking)
-  notificationService.requestPermissions();
+  // Returning users who finished onboarding re-check permission quietly.
+  // First-time users are asked at the end of onboarding, after they have
+  // confirmed their target and seen why reminders are useful.
+  if (provider.settings.onboardingComplete) {
+    notificationService.requestPermissions();
+  }
+
+  // Not awaited, so scheduling does not delay the first frame.
+  unawaited(provider.refreshReminders());
 
   runApp(
     ChangeNotifierProvider<HydrioProvider>.value(

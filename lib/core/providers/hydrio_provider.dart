@@ -8,10 +8,19 @@ import '../models/history_data_model.dart';
 import '../database/db_helper.dart';
 import '../notifications/notification_service.dart';
 import '../utils/export_helper.dart';
+import '../utils/target_calculator.dart';
 
 class HydrioProvider with ChangeNotifier {
   final DbHelper _db = DbHelper.instance;
   late SharedPreferences _prefs;
+
+  /// [clock] supplies the current time; tests use it to move between days.
+  HydrioProvider({DateTime Function()? clock}) : _now = clock ?? DateTime.now;
+
+  final DateTime Function() _now;
+
+  /// The latest pending write to today's record, or null when idle.
+  Future<void>? _pendingTodayWrite;
 
   // State Variables
   HydrioSettings _settings = HydrioSettings.defaultSettings();
@@ -31,9 +40,29 @@ class HydrioProvider with ChangeNotifier {
   DailySummary? get todaySummary => _todaySummary;
   bool get hasUndoItem => _lastDeletedLog != null;
 
+  /// Today's record, or null if the loaded one belongs to an earlier day.
+  DailySummary? get _todayRecord =>
+      _todaySummary?.dayKey == todayKey ? _todaySummary : null;
+
+  // --- Today's Adjustments ---
+
+  int get todayExerciseMinutes => _todayRecord?.exerciseMinutes ?? 0;
+
+  bool get todayHotDay => _todayRecord?.hotDay ?? false;
+
+  /// Today's base target and the water added by today's adjustments.
+  TargetBreakdown get todayBreakdown => calculateTargetBreakdown(
+        baseMl: calculatedDailyTarget,
+        exerciseMinutes: todayExerciseMinutes,
+        hotDay: todayHotDay,
+      );
+
+  /// The target today's progress is measured against.
+  int get todayTargetMl => todayBreakdown.targetMl;
+
   /// Returns the user's weekly hydration level computed over a rolling 7-day window.
   WeeklyHydrationLevel get weeklyHydrationLevel {
-    final now = DateTime.now();
+    final now = _now();
     final today = DateTime(now.year, now.month, now.day);
     double totalIntake = 0.0;
     double totalTarget = 0.0;
@@ -43,9 +72,10 @@ class HydrioProvider with ChangeNotifier {
       final dayKey = DateFormat('yyyy-MM-dd').format(date);
 
       if (dayKey == todayKey) {
-        if (_todaySummary != null) {
-          totalIntake += _todaySummary!.totalMl;
-          totalTarget += _todaySummary!.targetMl;
+        final record = _todayRecord;
+        if (record != null) {
+          totalIntake += record.totalMl;
+          totalTarget += record.targetMl;
         } else {
           totalTarget += calculatedDailyTarget;
         }
@@ -73,7 +103,7 @@ class HydrioProvider with ChangeNotifier {
   }
 
   // Helper to get today's key format "YYYY-MM-DD"
-  String get todayKey => DateFormat('yyyy-MM-dd').format(DateTime.now());
+  String get todayKey => DateFormat('yyyy-MM-dd').format(_now());
 
   /// Initialize state from local databases and SharedPreferences
   Future<void> initialize() async {
@@ -146,11 +176,11 @@ class HydrioProvider with ChangeNotifier {
     await _prefs.setString('theme', _settings.theme);
     await _prefs.setBool('onboarding_complete', _settings.onboardingComplete);
 
-    // Whenever settings are updated, recalculate/re-schedule notifications
-    await NotificationService.instance.scheduleWindowReminders(_settings);
-
-    // Also update today's daily target in database if it changed
+    // Update today's target in the database first, so reminders see it
     await _syncTodaySummary();
+
+    // Whenever settings are updated, recalculate/re-schedule notifications
+    await _rescheduleReminders();
   }
 
   /// Sets onboarding completion status to true and persists it.
@@ -160,56 +190,41 @@ class HydrioProvider with ChangeNotifier {
     await _prefs.setBool('onboarding_complete', true);
   }
 
-  /// Calculates dynamic daily water target if manual override is disabled.
+  /// The base daily target: the custom one if set, otherwise the recommended
+  /// one. Today's adjustments are not included; see [todayTargetMl].
   int get calculatedDailyTarget {
     if (_settings.manualOverride) {
       return _settings.dailyTargetMl;
     }
 
-    // Recommendation logic:
-    // Standard guideline: Females: ~2000ml, Males: ~3000ml, Other/Default: ~2500ml
-    // Age adjustments:
-    // Younger adults (< 30) have higher metabolic rate (+100ml)
-    // Older adults (> 55) require slightly less fluid baseline (-100ml)
-    int baseline = 2500;
-    if (_settings.gender.toLowerCase() == 'female') {
-      baseline = 2000;
-    } else if (_settings.gender.toLowerCase() == 'male') {
-      baseline = 3000;
-    }
-
-    if (_settings.age < 30) {
-      baseline += 100;
-    } else if (_settings.age > 55) {
-      baseline -= 100;
-    }
-
-    return baseline;
+    // Gender-based recommendation only; age does not affect the target.
+    return recommendedDailyTargetMl(_settings.gender);
   }
 
   // --- Data Loading ---
 
-  Future<void> loadTodayData() async {
-    final key = todayKey;
-    _todayLogs = await _db.getDrinkLogsForDay(key);
+  Future<void> loadTodayData() => _queueTodayWrite(() async {
+        final key = todayKey;
+        _todayLogs = await _db.getDrinkLogsForDay(key);
 
-    final summary = await _db.getDailySummary(key);
-    if (summary != null) {
-      _todaySummary = summary;
-    } else {
-      // Initialize today's summary in SQLite if missing
-      final target = calculatedDailyTarget;
-      _todaySummary = DailySummary(
-        dayKey: key,
-        targetMl: target,
-        totalMl: 0,
-        completionPct: 0.0,
-        status: 'missed', // default status
-      );
-      await _db.upsertDailySummary(_todaySummary!);
-    }
-    notifyListeners();
-  }
+        final summary = await _db.getDailySummary(key);
+        if (summary != null) {
+          _todaySummary = summary;
+        } else {
+          // Initialize today's summary in SQLite if missing. A new day starts
+          // with no adjustments.
+          final target = calculatedDailyTarget;
+          _todaySummary = DailySummary(
+            dayKey: key,
+            targetMl: target,
+            totalMl: 0,
+            completionPct: 0.0,
+            status: 'missed', // default status
+          );
+          await _db.upsertDailySummary(_todaySummary!);
+        }
+        notifyListeners();
+      });
 
   Future<void> loadHistoryData() async {
     _historySummaries = await _db.getAllDailySummaries();
@@ -219,12 +234,77 @@ class HydrioProvider with ChangeNotifier {
 
   // --- Drink Log Actions ---
 
+  /// Reschedules reminders using today's progress so the text can state the
+  /// suggested amount and what is left to reach the goal.
+  Future<void> _rescheduleReminders() {
+    return NotificationService.instance.scheduleWindowReminders(
+      _settings,
+      consumedTodayMl: _todayRecord?.totalMl ?? 0,
+      targetMl: todayTargetMl,
+      laterTargetMl: calculatedDailyTarget,
+      format: formatVolume,
+    );
+  }
+
+  /// Reloads today's progress and replaces all pending reminders.
+  ///
+  /// Called on app launch and resume. Reminders are only scheduled a few days
+  /// ahead, so this tops them up and follows the current time zone.
+  Future<void> refreshReminders() async {
+    if (!_settings.onboardingComplete) return;
+    try {
+      await loadTodayData();
+      await _rescheduleReminders();
+    } catch (e) {
+      // Reminders must never stop the app from starting or resuming.
+      debugPrint('Could not refresh reminders: $e');
+    }
+  }
+
+  /// Reschedules reminders after a change that has already been saved, where a
+  /// scheduling failure must not look like a failed save.
+  Future<void> _rescheduleRemindersSafely() async {
+    try {
+      await _rescheduleReminders();
+    } catch (e) {
+      debugPrint('Could not reschedule reminders: $e');
+    }
+  }
+
+  /// Saves today's exercise minutes and hot-day choice.
+  ///
+  /// [dayKey] is the day the user was adjusting. If that is no longer today,
+  /// nothing is saved and the result is false.
+  Future<bool> saveTodayAdjustment({
+    required String dayKey,
+    required int exerciseMinutes,
+    required bool hotDay,
+  }) async {
+    RangeError.checkValueInInterval(
+        exerciseMinutes, 0, maxExerciseMinutes, 'exerciseMinutes');
+
+    final saved = await _queueTodayWrite(() async {
+      if (dayKey != todayKey) return false;
+      await _writeTodaySummary(
+        dayKey,
+        exerciseMinutes: exerciseMinutes,
+        hotDay: hotDay,
+      );
+      return true;
+    });
+    if (!saved) return false;
+
+    await loadHistoryData();
+    await _rescheduleRemindersSafely();
+    return true;
+  }
+
   /// Logs a drink with a given volume. If null, logs default cup size.
   Future<void> logDrink([int? amountMl]) async {
     final logAmount = amountMl ?? _settings.cupSizeMl;
     final log = DrinkLog(
       amountMl: logAmount,
-      timestamp: DateTime.now().millisecondsSinceEpoch,
+      timestamp: _now().millisecondsSinceEpoch,
       dayKey: todayKey,
     );
 
@@ -233,7 +313,7 @@ class HydrioProvider with ChangeNotifier {
     await loadHistoryData();
 
     // After logging a drink, we can reschedule alarms to shift reminders out.
-    await NotificationService.instance.scheduleWindowReminders(_settings);
+    await _rescheduleReminders();
   }
 
   /// Deletes a logged drink and updates the summary (supporting undo state).
@@ -249,7 +329,7 @@ class HydrioProvider with ChangeNotifier {
     await loadHistoryData();
 
     // Reschedule alerts since logs have been altered
-    await NotificationService.instance.scheduleWindowReminders(_settings);
+    await _rescheduleReminders();
   }
 
   /// Restores the last deleted drink log.
@@ -268,7 +348,7 @@ class HydrioProvider with ChangeNotifier {
     await _syncTodaySummary();
     await loadHistoryData();
 
-    await NotificationService.instance.scheduleWindowReminders(_settings);
+    await _rescheduleReminders();
   }
 
   /// Clears the undo delete cache state
@@ -279,13 +359,44 @@ class HydrioProvider with ChangeNotifier {
 
   // --- Internal Sync Logic ---
 
-  Future<void> _syncTodaySummary() async {
-    final key = todayKey;
+  /// Runs [write] after any earlier write to today's record has finished, so
+  /// that one cannot overwrite another. [write] must not queue another write.
+  Future<T> _queueTodayWrite<T>(Future<T> Function() write) {
+    final previous = _pendingTodayWrite;
+    final result =
+        previous == null ? write() : previous.then((_) => write());
+    // A failed write must not block the ones after it.
+    final done = result.then<void>((_) {}, onError: (_) {});
+    _pendingTodayWrite = done;
+    done.whenComplete(() {
+      if (identical(_pendingTodayWrite, done)) _pendingTodayWrite = null;
+    });
+    return result;
+  }
+
+  Future<void> _syncTodaySummary() =>
+      _queueTodayWrite(() => _writeTodaySummary(todayKey));
+
+  /// Rebuilds the record for [key] from its drink logs. Adjustments that are
+  /// not passed in are kept as they are.
+  Future<void> _writeTodaySummary(
+    String key, {
+    int? exerciseMinutes,
+    bool? hotDay,
+  }) async {
     final logs = await _db.getDrinkLogsForDay(key);
+    final existing = await _db.getDailySummary(key);
     _todayLogs = logs;
 
     final total = logs.fold<int>(0, (sum, log) => sum + log.amountMl);
-    final target = calculatedDailyTarget;
+    final minutes = exerciseMinutes ?? existing?.exerciseMinutes ?? 0;
+    final isHot = hotDay ?? existing?.hotDay ?? false;
+    final breakdown = calculateTargetBreakdown(
+      baseMl: calculatedDailyTarget,
+      exerciseMinutes: minutes,
+      hotDay: isHot,
+    );
+    final target = breakdown.targetMl;
     final pct = target > 0 ? (total / target) : 0.0;
     // Status is 'success' if completed, 'missed' if incomplete
     final status = total >= target ? 'success' : 'missed';
@@ -296,6 +407,9 @@ class HydrioProvider with ChangeNotifier {
       totalMl: total,
       completionPct: pct > 1.0 ? 1.0 : pct,
       status: status,
+      exerciseMinutes: minutes,
+      hotDay: isHot,
+      extraMl: breakdown.extraMl,
     );
 
     await _db.upsertDailySummary(_todaySummary!);
@@ -362,9 +476,13 @@ class HydrioProvider with ChangeNotifier {
     return 'ml';
   }  /// Retrieves aggregated data for the history screen based on the selected period.
   HistoryPeriodData getHistoryData(String period) {
-    final now = DateTime.now();
+    final now = _now();
     final today = DateTime(now.year, now.month, now.day);
-    final target = calculatedDailyTarget.toDouble();
+    // The daily view follows today's target; longer views use the base target.
+    final target = (period.toLowerCase() == 'daily'
+            ? todayTargetMl
+            : calculatedDailyTarget)
+        .toDouble();
 
     if (period.toLowerCase() == 'daily') {
       // 1. Daily View (Today)
@@ -393,9 +511,9 @@ class HydrioProvider with ChangeNotifier {
         ));
       }
 
-      final successCount = _todaySummary?.status == 'success' ? 1 : 0;
-      final missedCount = _todaySummary?.status == 'missed' ? 1 : 0;
-      final averageIntake = _todaySummary?.totalMl.toDouble() ?? 0.0;
+      final successCount = _todayRecord?.status == 'success' ? 1 : 0;
+      final missedCount = _todayRecord?.status == 'missed' ? 1 : 0;
+      final averageIntake = _todayRecord?.totalMl.toDouble() ?? 0.0;
 
       return HistoryPeriodData(
         chartBars: bars,
@@ -427,7 +545,7 @@ class HydrioProvider with ChangeNotifier {
         if (!isFuture) {
           DailySummary? summary;
           if (dayKey == todayKey) {
-            summary = _todaySummary;
+            summary = _todayRecord;
           } else {
             final matches = _historySummaries.where((s) => s.dayKey == dayKey);
             if (matches.isNotEmpty) {
@@ -456,6 +574,9 @@ class HydrioProvider with ChangeNotifier {
             final formattedVal = formatVolume(summary.totalMl);
             final formattedPct = (summary.completionPct * 100).toStringAsFixed(0);
             tooltip = '${DateFormat('MMM d').format(date)}: $formattedVal ($formattedPct%)';
+            if (summary.extraMl > 0) {
+              tooltip += '\nIncludes +${formatVolume(summary.extraMl)}';
+            }
           }
         } else {
           tooltip = '${DateFormat('MMM d').format(date)}: -';
@@ -503,7 +624,7 @@ class HydrioProvider with ChangeNotifier {
         if (!isFuture) {
           DailySummary? summary;
           if (dayKey == todayKey) {
-            summary = _todaySummary;
+            summary = _todayRecord;
           } else {
             final matches = _historySummaries.where((s) => s.dayKey == dayKey);
             if (matches.isNotEmpty) {
@@ -532,6 +653,9 @@ class HydrioProvider with ChangeNotifier {
             final formattedVal = formatVolume(summary.totalMl);
             final formattedPct = (summary.completionPct * 100).toStringAsFixed(0);
             tooltip = '${DateFormat('MMM d').format(date)}: $formattedVal ($formattedPct%)';
+            if (summary.extraMl > 0) {
+              tooltip += '\nIncludes +${formatVolume(summary.extraMl)}';
+            }
           }
         } else {
           tooltip = '${DateFormat('MMM d').format(date)}: -';
@@ -582,7 +706,7 @@ class HydrioProvider with ChangeNotifier {
 
   Future<ExportPeriodDataResult> getPeriodData(String period) async {
     await loadHistoryData();
-    final now = DateTime.now();
+    final now = _now();
     final today = DateTime(now.year, now.month, now.day);
     DateTime startDate;
 
@@ -601,8 +725,9 @@ class HydrioProvider with ChangeNotifier {
     }).toList();
 
     // Make sure today's summary is included
-    if (_todaySummary != null && !filteredSummaries.any((s) => s.dayKey == todayKey)) {
-      filteredSummaries.add(_todaySummary!);
+    final record = _todayRecord;
+    if (record != null && !filteredSummaries.any((s) => s.dayKey == todayKey)) {
+      filteredSummaries.add(record);
     }
     filteredSummaries.sort((a, b) => a.dayKey.compareTo(b.dayKey));
 
@@ -634,9 +759,11 @@ class HydrioProvider with ChangeNotifier {
   }
 
   Future<void> clearHistoryOnly() async {
-    await _db.clearAllData();
+    await _queueTodayWrite(_db.clearAllData);
     await loadTodayData();
     await loadHistoryData();
+    // Pending reminders may still name a raised target or old progress.
+    await _rescheduleRemindersSafely();
   }
 }
 

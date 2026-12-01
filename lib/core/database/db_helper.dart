@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 import '../models/drink_log_model.dart';
 import '../models/daily_summary_model.dart';
 
 class DbHelper {
+  static const int schemaVersion = 2;
+
   static final DbHelper instance = DbHelper._init();
   static Database? _database;
 
@@ -21,8 +24,9 @@ class DbHelper {
     if (Platform.environment.containsKey('FLUTTER_TEST')) {
       return await openDatabase(
         inMemoryDatabasePath,
-        version: 1,
-        onCreate: _createDB,
+        version: schemaVersion,
+        onCreate: createSchema,
+        onUpgrade: upgradeSchema,
       );
     }
 
@@ -31,12 +35,14 @@ class DbHelper {
 
     return await openDatabase(
       path,
-      version: 1,
-      onCreate: _createDB,
+      version: schemaVersion,
+      onCreate: createSchema,
+      onUpgrade: upgradeSchema,
     );
   }
 
-  Future<void> _createDB(Database db, int version) async {
+  @visibleForTesting
+  static Future<void> createSchema(Database db, int version) async {
     await db.execute('''
       CREATE TABLE drink_log (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -52,9 +58,30 @@ class DbHelper {
         target_ml INTEGER NOT NULL,
         total_ml INTEGER NOT NULL,
         completion_pct REAL NOT NULL,
-        status TEXT NOT NULL
+        status TEXT NOT NULL,
+        exercise_minutes INTEGER NOT NULL DEFAULT 0,
+        hot_day INTEGER NOT NULL DEFAULT 0,
+        extra_ml INTEGER NOT NULL DEFAULT 0
       )
     ''');
+  }
+
+  /// Brings an older database up to [schemaVersion] without losing data.
+  @visibleForTesting
+  static Future<void> upgradeSchema(
+      Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) {
+      // Each column is checked first: after a downgrade and a second upgrade
+      // the columns already exist.
+      final info = await db.rawQuery('PRAGMA table_info(daily_summary)');
+      final existing = info.map((column) => column['name']).toSet();
+      for (final column in const ['exercise_minutes', 'hot_day', 'extra_ml']) {
+        if (!existing.contains(column)) {
+          await db.execute('ALTER TABLE daily_summary '
+              'ADD COLUMN $column INTEGER NOT NULL DEFAULT 0');
+        }
+      }
+    }
   }
 
   // --- Drink Log Operations ---

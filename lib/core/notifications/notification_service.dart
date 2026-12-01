@@ -1,7 +1,6 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 import '../models/settings_model.dart';
 
@@ -10,36 +9,14 @@ class NotificationService {
 
   final FlutterLocalNotificationsPlugin _localNotifications = FlutterLocalNotificationsPlugin();
   bool _initialized = false;
+  Future<void> _lastSchedule = Future.value();
 
   NotificationService._init();
 
   Future<void> init() async {
     if (_initialized) return;
 
-    // 1. Initialize time zones
-    tz.initializeTimeZones();
-    // In Flutter, we can try to guess the device's timezone
-    // The package 'flutter_timezone' is normally used to get native timezone,
-    // but since it's not in our dependencies, we can fall back to local timezone database logic
-    // or set a default timezone if estimation fails.
-    // Timezone local can be set using tz.local = tz.getLocation('GMT'); or similar.
-    // By default, timezone library's tz.local is initialized to UTC. Let's see:
-    try {
-      // In timezone 0.10.x, tz.local is set to UTC by default.
-      // We can try to set it or configure it. We will use UTC fallback or local if possible.
-      // To be extremely safe, we will grab the device offset or just schedule based on local timezone
-      // using DateTime.now().timeZoneName.
-      // Let's do a timezone lookup:
-      final String timeZoneName = DateTime.now().timeZoneName;
-      tz.setLocalLocation(tz.getLocation(timeZoneName));
-    } catch (_) {
-      // Fallback if local location lookup fails (e.g. on web or unsupported timezone name format)
-      // Usually on iOS and Android, timezone names like 'America/New_York' work.
-      // Let's fall back to UTC or try to find a matching location.
-      tz.setLocalLocation(tz.getLocation('UTC'));
-    }
-
-    // 2. Configure Android & iOS initialization settings
+    // Configure Android & iOS initialization settings
     const AndroidInitializationSettings initializationSettingsAndroid =
         AndroidInitializationSettings('@mipmap/ic_launcher');
 
@@ -100,9 +77,124 @@ class NotificationService {
     await _localNotifications.cancelAll();
   }
 
-  /// Schedule window-aware reminders for the next 3 days
-  Future<void> scheduleWindowReminders(HydrioSettings settings) async {
-    if (!_initialized) return;
+  /// Builds an encouraging reminder that names the suggested amount and the
+  /// amount still left to reach today's goal. [format] renders millilitres in
+  /// the user's unit (e.g. "250 ml", "8.5 fl oz", "0.75 L").
+  static String buildReminderMessage({
+    required int variant,
+    required int remainingMl,
+    required int cupSizeMl,
+    required String Function(int ml) format,
+  }) {
+    if (remainingMl <= 0) {
+      return "You've hit today's goal \u2013 great job! A sip now and then keeps you topped up. 💧";
+    }
+    final suggested = cupSizeMl < remainingMl ? cupSizeMl : remainingMl;
+    final templates = [
+      'Time for ~${format(suggested)} \u2013 you\'re ${format(remainingMl)} from today\'s goal. Keep it up! 💧',
+      'A fresh glass of water is waiting: ~${format(suggested)} will get you closer, just ${format(remainingMl)} to go. 🥤',
+      'Great progress! Sip ~${format(suggested)} now \u2013 only ${format(remainingMl)} left today. ✨',
+    ];
+    return templates[variant % templates.length];
+  }
+
+  /// The amount a reminder at [time] reports as left. Progress and today's
+  /// target apply to today only; a later day starts from [laterTargetMl].
+  static int reminderRemainingMl({
+    required DateTime time,
+    required DateTime now,
+    required int todayTargetMl,
+    required int laterTargetMl,
+    required int consumedTodayMl,
+  }) {
+    final isToday = time.year == now.year &&
+        time.month == now.month &&
+        time.day == now.day;
+    if (!isToday) return laterTargetMl;
+    return (todayTargetMl - consumedTodayMl).clamp(0, todayTargetMl);
+  }
+
+  /// Returns the upcoming reminder times for today and the next two days,
+  /// from wake time to sleep time in steps of [intervalMin].
+  ///
+  /// Times are in the device's local time zone, as is [now]. [wakeTime] and
+  /// [sleepTime] use the "HH:mm" format.
+  static List<DateTime> upcomingReminderTimes({
+    required DateTime now,
+    required String wakeTime,
+    required String sleepTime,
+    required int intervalMin,
+  }) {
+    final wakeParts = wakeTime.split(':');
+    final sleepParts = sleepTime.split(':');
+    if (wakeParts.length != 2 || sleepParts.length != 2 || intervalMin <= 0) {
+      return const [];
+    }
+
+    final wakeHour = int.parse(wakeParts[0]);
+    final wakeMin = int.parse(wakeParts[1]);
+    final sleepHour = int.parse(sleepParts[0]);
+    final sleepMin = int.parse(sleepParts[1]);
+    final interval = Duration(minutes: intervalMin);
+
+    final times = <DateTime>[];
+    for (int dayOffset = 0; dayOffset < 3; dayOffset++) {
+      // Build from calendar fields so wake time stays correct across DST.
+      final day = now.day + dayOffset;
+      final wake = DateTime(now.year, now.month, day, wakeHour, wakeMin);
+      var sleep = DateTime(now.year, now.month, day, sleepHour, sleepMin);
+
+      // A sleep time before the wake time belongs to the next day
+      // (e.g. overnight shifts).
+      if (sleep.isBefore(wake)) {
+        sleep = DateTime(now.year, now.month, day + 1, sleepHour, sleepMin);
+      }
+
+      for (var time = wake; !time.isAfter(sleep); time = time.add(interval)) {
+        if (time.isAfter(now)) times.add(time);
+      }
+    }
+    return times;
+  }
+
+  /// Schedule window-aware reminders for the next 3 days.
+  ///
+  /// [consumedTodayMl] and [targetMl] let each reminder state how much is
+  /// left. Reminders later today use the amount left when scheduling (they are
+  /// rescheduled whenever a drink is logged); reminders on later days start
+  /// from [laterTargetMl], which defaults to [targetMl].
+  ///
+  /// Calls run one at a time, in order, so that overlapping requests cannot
+  /// mix their reminders.
+  Future<void> scheduleWindowReminders(
+    HydrioSettings settings, {
+    int consumedTodayMl = 0,
+    int? targetMl,
+    int? laterTargetMl,
+    String Function(int ml)? format,
+  }) {
+    if (!_initialized) return Future.value();
+    final run = _lastSchedule.then(
+      (_) => _replaceReminders(
+        settings,
+        consumedTodayMl: consumedTodayMl,
+        targetMl: targetMl,
+        laterTargetMl: laterTargetMl,
+        format: format,
+      ),
+    );
+    // A failed run must not block the ones after it.
+    _lastSchedule = run.catchError((_) {});
+    return run;
+  }
+
+  Future<void> _replaceReminders(
+    HydrioSettings settings, {
+    required int consumedTodayMl,
+    int? targetMl,
+    int? laterTargetMl,
+    String Function(int ml)? format,
+  }) async {
     // Always clear existing reminders first to avoid overlap/duplication
     await cancelAllReminders();
 
@@ -110,39 +202,29 @@ class NotificationService {
       return;
     }
 
-    final localLocation = tz.local;
-    final now = tz.TZDateTime.now(localLocation);
-
-    // Parse wake and sleep times
-    final wakeParts = settings.wakeTime.split(':');
-    final sleepParts = settings.sleepTime.split(':');
-
-    if (wakeParts.length != 2 || sleepParts.length != 2) return;
-
-    final wakeHour = int.parse(wakeParts[0]);
-    final wakeMin = int.parse(wakeParts[1]);
-    final sleepHour = int.parse(sleepParts[0]);
-    final sleepMin = int.parse(sleepParts[1]);
-
     // Create Notification details
     final androidDetails = AndroidNotificationDetails(
       settings.silentReminders
           ? 'hydrio_reminders_silent'
-          : 'hydrio_reminders_loud',
+          : 'hydrio_reminders_custom_sound',
       settings.silentReminders
           ? 'Hydrio Silent Reminders'
-          : 'Hydrio Reminders',
+          : 'Hydrio Reminders (Custom Sound)',
       channelDescription: settings.silentReminders
           ? 'Silent notification reminders to drink water'
-          : 'Loud notification reminders to drink water',
+          : 'Reminders with a custom water droplet sound',
       importance: settings.silentReminders ? Importance.low : Importance.high,
       priority: settings.silentReminders ? Priority.low : Priority.high,
       playSound: !settings.silentReminders,
+      sound: settings.silentReminders
+          ? null
+          : const RawResourceAndroidNotificationSound('water_droplet'),
       enableVibration: !settings.silentReminders,
     );
 
     final iosDetails = DarwinNotificationDetails(
       presentSound: !settings.silentReminders,
+      sound: settings.silentReminders ? null : 'water_droplet.wav',
       presentAlert: true,
       presentBadge: true,
     );
@@ -154,87 +236,52 @@ class NotificationService {
 
     int notificationId = 1; // Auto-incrementing IDs for unique notifications
 
-    // Encouraging reminder messages (encouraging tone!)
-    final reminderMessages = [
-      "Time for a quick sip! Keep up the good work. 💧",
-      "A fresh glass of water is waiting. You're doing great! 🥤",
-      "Stay refreshed, stay energized! Let's take a water break. ✨",
-      "Keep that hydration streak going! Your body will thank you. 🌟",
-      "Hydration is key! Great progress so far, let's keep it up. 😊",
-      "Time to top off! Every sip brings you closer to your goal. 🚀",
-    ];
+    final goalMl = targetMl ?? settings.dailyTargetMl;
+    final formatAmount = format ?? (int ml) => '$ml mL';
 
-    // Loop through the next 3 days (today, tomorrow, day after)
-    for (int dayOffset = 0; dayOffset < 3; dayOffset++) {
-      final targetDate = now.add(Duration(days: dayOffset));
+    final now = DateTime.now();
+    final times = upcomingReminderTimes(
+      now: now,
+      wakeTime: settings.wakeTime,
+      sleepTime: settings.sleepTime,
+      intervalMin: settings.reminderIntervalMin,
+    );
 
-      // Construct wake and sleep date times for that specific day
-      final wakeDateTime = tz.TZDateTime(
-        localLocation,
-        targetDate.year,
-        targetDate.month,
-        targetDate.day,
-        wakeHour,
-        wakeMin,
+    for (final time in times) {
+      final remainingMl = reminderRemainingMl(
+        time: time,
+        now: now,
+        todayTargetMl: goalMl,
+        laterTargetMl: laterTargetMl ?? goalMl,
+        consumedTodayMl: consumedTodayMl,
       );
-
-      final sleepDateTime = tz.TZDateTime(
-        localLocation,
-        targetDate.year,
-        targetDate.month,
-        targetDate.day,
-        sleepHour,
-        sleepMin,
+      final message = buildReminderMessage(
+        variant: notificationId,
+        remainingMl: remainingMl,
+        cupSizeMl: settings.cupSizeMl,
+        format: formatAmount,
       );
-
-      // If sleep time is configured before wake time (e.g. overnight shifts)
-      // shift sleep time to the next day
-      var adjustedSleepDateTime = sleepDateTime;
-      if (sleepDateTime.isBefore(wakeDateTime)) {
-        adjustedSleepDateTime = sleepDateTime.add(const Duration(days: 1));
-      }
-
-      // Schedule logs inside this window
-      var scheduledTime = wakeDateTime;
-
-      // Ensure we don't schedule notifications in the past
-      if (scheduledTime.isBefore(now)) {
-        // Find the first slot after now
-        final differenceInMinutes = now.difference(wakeDateTime).inMinutes;
-        final elapsedIntervals = (differenceInMinutes / settings.reminderIntervalMin).ceil();
-        scheduledTime = wakeDateTime.add(
-          Duration(minutes: elapsedIntervals * settings.reminderIntervalMin),
+      try {
+        await _localNotifications.zonedSchedule(
+          notificationId,
+          'Hydrio Reminder',
+          message,
+          // An exact instant, so no time zone name lookup is needed.
+          tz.TZDateTime.from(time, tz.UTC),
+          notificationDetails,
+          androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+          uiLocalNotificationDateInterpretation:
+              UILocalNotificationDateInterpretation.absoluteTime,
         );
-      }
-
-      while (scheduledTime.isBefore(adjustedSleepDateTime) ||
-          scheduledTime.isAtSameMomentAs(adjustedSleepDateTime)) {
-        // Double check this is still in the future
-        if (scheduledTime.isAfter(now)) {
-          final message = reminderMessages[notificationId % reminderMessages.length];
-          try {
-            await _localNotifications.zonedSchedule(
-              notificationId,
-              'Hydrio Reminder',
-              message,
-              scheduledTime,
-              notificationDetails,
-              androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-              uiLocalNotificationDateInterpretation:
-                  UILocalNotificationDateInterpretation.absoluteTime,
-            );
-            notificationId++;
-            // Protect against exceeding the 64-notification limit
-            if (notificationId >= 60) {
-              return;
-            }
-          } catch (e) {
-            if (kDebugMode) {
-              print('Failed to schedule notification $notificationId at $scheduledTime: $e');
-            }
-          }
+        notificationId++;
+        // Protect against exceeding the 64-notification limit
+        if (notificationId >= 60) {
+          return;
         }
-        scheduledTime = scheduledTime.add(Duration(minutes: settings.reminderIntervalMin));
+      } catch (e) {
+        if (kDebugMode) {
+          print('Failed to schedule notification $notificationId at $time: $e');
+        }
       }
     }
   }

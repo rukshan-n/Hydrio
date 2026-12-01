@@ -1,10 +1,15 @@
+import '../../core/utils/progress_message.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import '../../core/providers/hydrio_provider.dart';
 import 'add_water_screen.dart';
+import '../widgets/adjust_today_card.dart';
+import '../widgets/adjust_today_sheet.dart';
 import '../widgets/water_bowl.dart';
+import '../widgets/hydrio_ui.dart';
+import '../../core/theme/app_colors.dart';
 
 class TodayScreen extends StatefulWidget {
   final VoidCallback onSettingsTap;
@@ -42,6 +47,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _checkRollover();
+      context.read<HydrioProvider>().refreshReminders();
     }
   }
 
@@ -62,31 +68,49 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _openAdjustSheet() async {
+    final provider = context.read<HydrioProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+    final result = await showAdjustTodaySheet(context);
+    if (result == null || !mounted) return;
+
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          result.isAdjusted
+              ? "Today's goal is now ${provider.formatVolume(result.targetMl)}. "
+                  'Sip at your own pace! 💧'
+              : 'Back to your usual goal.',
+        ),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  String _greeting() {
+    final h = DateTime.now().hour;
+    if (h < 12) return 'Good Morning';
+    if (h < 17) return 'Good Afternoon';
+    return 'Good Evening';
+  }
+
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final provider = context.watch<HydrioProvider>();
-    
+    final palette = AppPalette.of(context);
+
     final summary = provider.todaySummary;
     final totalConsumed = summary?.totalMl ?? 0;
-    final dailyTarget = provider.calculatedDailyTarget;
+    final dailyTarget = provider.todayTargetMl;
     final percentage = dailyTarget > 0 ? (totalConsumed / dailyTarget) : 0.0;
     final remaining = (dailyTarget - totalConsumed).clamp(0, dailyTarget);
 
     // Motivational messaging logic matching the spec thresholds
-    String motivationalMessage;
-    Color messageColor;
-    
-    if (totalConsumed >= dailyTarget) {
-      motivationalMessage = 'Goal reached! 🎉';
-      messageColor = theme.colorScheme.secondary; // Success color
-    } else if (percentage < 0.5) {
-      motivationalMessage = 'Keep going — ${provider.formatVolume(remaining)} to go';
-      messageColor = theme.colorScheme.onSurfaceVariant; // Muted/Ink
-    } else {
-      motivationalMessage = 'Good progress! ${provider.formatVolume(remaining)} to go';
-      messageColor = theme.colorScheme.secondary; // Success color
-    }
+    final String headline;
+    final String? trailingText;
+    headline = progressHeadline(totalConsumed, dailyTarget);
+    trailingText =
+        totalConsumed >= dailyTarget ? null : provider.formatVolume(remaining);
 
     // Prep quick-add presets
     final cupSize = provider.settings.cupSizeMl;
@@ -97,140 +121,294 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
     presets.sort();
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text(
-          'Today',
-          style: TextStyle(
-            fontSize: 28,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.settings),
-            iconSize: 28,
-            onPressed: widget.onSettingsTap,
-            tooltip: 'Settings',
-          ),
-        ],
-      ),
+      backgroundColor: Colors.transparent,
       body: SafeArea(
-        child: SingleChildScrollView(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 16.0),
-            child: Column(
-              children: [
-                const SizedBox(height: 16),
-                // Cool Animated Water Bowl
-                WaterBowl(
-                  progress: percentage,
-                  totalConsumed: totalConsumed,
-                  dailyTarget: dailyTarget,
-                  formatVolume: provider.formatVolume,
+        bottom: false,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: IgnorePointer(
+                child: CustomPaint(
+                  painter: BubblesPainter(const [
+                    (0.08, 0.02, 9),
+                    (0.2, 0.06, 7),
+                    (0.5, 0.02, 5),
+                    (0.78, 0.04, 6),
+                    (0.93, 0.1, 4),
+                    (0.1, 0.17, 6),
+                    (0.9, 0.25, 12),
+                    (0.4, 0.14, 3),
+                  ]),
                 ),
-                const SizedBox(height: 24),
-                // Motivational message
-                Text(
-                  motivationalMessage,
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    color: messageColor,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 32),
-                // Quick-add row
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    'Quick add',
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: theme.colorScheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                SizedBox(
-                  height: 48,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: presets.length,
-                    separatorBuilder: (context, index) => const SizedBox(width: 12),
-                    itemBuilder: (context, index) {
-                      final amount = presets[index];
-                      return _QuickAddChip(
-                        amount: amount,
-                        displayLabel: provider.formatVolume(amount),
-                        onTap: () {
-                          provider.logDrink(amount);
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text('Logged ${provider.formatVolume(amount)} of water! 💧'),
-                              duration: const Duration(seconds: 1),
-                              behavior: SnackBarBehavior.floating,
-                            ),
-                          );
-                        },
-                      );
-                    },
-                  ),
-                ),
-                const SizedBox(height: 32),
-                // Pinned CTA Add Water Button
-                ElevatedButton(
-                  onPressed: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (context) => const AddWaterScreen(),
-                      ),
-                    );
-                  },
-                  style: ElevatedButton.styleFrom(
-                    minimumSize: const Size(double.infinity, 54),
-                    backgroundColor: theme.colorScheme.primary,
-                    foregroundColor: theme.brightness == Brightness.dark 
-                        ? Colors.black 
-                        : Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16.0),
-                    ),
-                  ),
-                  child: const Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
+              ),
+            ),
+            SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 110),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
                     children: [
-                      Icon(Icons.add, size: 24),
-                      SizedBox(width: 8),
-                      Text(
-                        'Add Water',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _greeting(),
+                              style: TextStyle(
+                                fontSize: 28,
+                                fontWeight: FontWeight.w800,
+                                color: palette.ink,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Stay hydrated, stay healthy',
+                              style: TextStyle(fontSize: 14, color: palette.muted),
+                            ),
+                          ],
                         ),
+                      ),
+                      _BellButton(
+                        showDot: !provider.settings.notificationsOn,
+                        onTap: widget.onSettingsTap,
                       ),
                     ],
                   ),
-                ),
-                const SizedBox(height: 16),
-              ],
+                  const SizedBox(height: 18),
+                  Center(
+                    child: WaterBowl(
+                      progress: percentage,
+                      totalConsumed: totalConsumed,
+                      dailyTarget: dailyTarget,
+                      formatVolume: provider.formatVolume,
+                    ),
+                  ),
+                  const SizedBox(height: 22),
+                  SoftCard(
+                    radius: 28,
+                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const AddWaterScreen()),
+                    ),
+                    child: Row(
+                      children: [
+                        const BeakerIcon(fill: 0.7, size: 56),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                headline,
+                                style: TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w700,
+                                  color: palette.ink,
+                                ),
+                              ),
+                              if (trailingText != null)
+                                Text.rich(
+                                  TextSpan(
+                                    children: [
+                                      TextSpan(
+                                        text: trailingText,
+                                        style: const TextStyle(
+                                          color: Color(0xFF3F93F7),
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      const TextSpan(text: ' to go'),
+                                    ],
+                                  ),
+                                  style: TextStyle(fontSize: 13, color: palette.muted),
+                                ),
+                            ],
+                          ),
+                        ),
+                        Icon(Icons.chevron_right, color: palette.ink),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  AdjustTodayCard(
+                    exerciseMinutes: provider.todayExerciseMinutes,
+                    hotDay: provider.todayHotDay,
+                    breakdown: provider.todayBreakdown,
+                    formatVolume: provider.formatVolume,
+                    onTap: _openAdjustSheet,
+                  ),
+                  const SizedBox(height: 22),
+                  Text(
+                    'Quick add',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: palette.muted,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      for (var i = 0; i < presets.length; i++) ...[
+                        if (i > 0) const SizedBox(width: 10),
+                        Expanded(
+                          child: _QuickAddTile(
+                            amount: presets[i],
+                            displayLabel: provider.formatVolume(presets[i]),
+                            onTap: () {
+                              provider.logDrink(presets[i]);
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                      'Logged ${provider.formatVolume(presets[i])} of water! 💧'),
+                                  duration: const Duration(seconds: 1),
+                                  behavior: SnackBarBehavior.floating,
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 22),
+                  GradientButton(
+                    label: '+ ADD WATER',
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const AddWaterScreen()),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 18),
+                  const _TipBanner(),
+                ],
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );
   }
 }
 
+class _BellButton extends StatelessWidget {
+  final bool showDot;
+  final VoidCallback onTap;
+  const _BellButton({required this.showDot, required this.onTap});
 
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final palette = AppPalette.of(context);
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Material(
+          color: dark ? palette.panel : Colors.white,
+          shape: const CircleBorder(),
+          elevation: 2,
+          shadowColor: palette.primary.withValues(alpha: 0.25),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: onTap,
+            child: SizedBox(
+              width: 52,
+              height: 52,
+              child: Icon(Icons.notifications, color: palette.primary, size: 26),
+            ),
+          ),
+        ),
+        if (showDot)
+          Positioned(
+            right: 2,
+            top: 2,
+            child: Container(
+              width: 12,
+              height: 12,
+              decoration: BoxDecoration(
+                color: const Color(0xFFFF2D78),
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white, width: 2),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
 
-class _QuickAddChip extends StatelessWidget {
+class _TipBanner extends StatelessWidget {
+  const _TipBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 128,
+      width: double.infinity,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(22),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFFCFE6F8), Color(0xFF7DBCEB), Color(0xFF3F93D9)],
+        ),
+      ),
+      child: Stack(
+        children: [
+          const Positioned(
+            right: 20,
+            top: 18,
+            child: Icon(Icons.water_drop, size: 56, color: Colors.white70),
+          ),
+          const Positioned(
+            right: 76,
+            top: 38,
+            child: Icon(Icons.water_drop_outlined, size: 26, color: Colors.white70),
+          ),
+          const Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: WaveStrip(color: Color(0xFF2F7FD8), height: 46),
+          ),
+          Positioned(
+            left: 18,
+            top: 16,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: const [
+                Text(
+                  'Small sips.\nBig difference.',
+                  style: TextStyle(
+                    fontSize: 18,
+                    height: 1.2,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF2B3A4A),
+                  ),
+                ),
+                SizedBox(height: 4),
+                Text(
+                  'Every drop counts.',
+                  style: TextStyle(fontSize: 13, color: Color(0xFF3A4B5C)),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _QuickAddTile extends StatelessWidget {
   final int amount;
   final String displayLabel;
   final VoidCallback onTap;
 
-  const _QuickAddChip({
+  const _QuickAddTile({
     required this.amount,
     required this.displayLabel,
     required this.onTap,
@@ -238,29 +416,30 @@ class _QuickAddChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-
-    return Material(
-      color: theme.cardTheme.color ?? (isDark ? const Color(0xff1B2430) : const Color(0xffF2F5F8)),
-      borderRadius: BorderRadius.circular(12.0),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12.0),
-        child: Container(
-          constraints: const BoxConstraints(minWidth: 72),
-          height: 48,
-          padding: const EdgeInsets.symmetric(horizontal: 16.0),
-          alignment: Alignment.center,
-          child: Text(
-            displayLabel,
+    final palette = AppPalette.of(context);
+    final (number, unit) = splitVolume(displayLabel);
+    return SoftCard(
+      radius: 18,
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      onTap: onTap,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          BeakerIcon(fill: (amount / 500).clamp(0.15, 1.0), size: 52),
+          const SizedBox(height: 6),
+          Text(
+            number,
             style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-              color: theme.colorScheme.onSurface,
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: palette.ink,
             ),
           ),
-        ),
+          Text(
+            unit,
+            style: TextStyle(fontSize: 12, color: palette.muted),
+          ),
+        ],
       ),
     );
   }

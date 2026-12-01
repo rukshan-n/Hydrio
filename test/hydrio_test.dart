@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:hydrio/core/models/settings_model.dart';
+import 'package:hydrio/core/utils/target_calculator.dart';
 import 'package:hydrio/core/providers/hydrio_provider.dart';
 import 'package:hydrio/core/theme/app_colors.dart';
 import 'package:flutter/material.dart';
@@ -55,51 +56,19 @@ void main() {
       expect(reconstructed.onboardingComplete, original.onboardingComplete);
     });
 
-    test('calculatedDailyTarget calculations are correct based on demographics', () {
-      // Helper function matching provider logic
-      int getTarget(HydrioSettings settings) {
-        if (settings.manualOverride) {
-          return settings.dailyTargetMl;
-        }
-        int baseline = 2500;
-        if (settings.gender.toLowerCase() == 'female') {
-          baseline = 2000;
-        } else if (settings.gender.toLowerCase() == 'male') {
-          baseline = 3000;
-        }
+    test('recommended daily target depends on gender only, never on age', () {
+      // TGT-003/004/005: Male 3,000, Female 2,200, other 2,500; no age term.
+      expect(recommendedDailyTargetMl('Male'), 3000);
+      expect(recommendedDailyTargetMl('male'), 3000);
+      expect(recommendedDailyTargetMl('Female'), 2200);
+      expect(recommendedDailyTargetMl('Other'), 2500);
 
-        if (settings.age < 30) {
-          baseline += 100;
-        } else if (settings.age > 55) {
-          baseline -= 100;
-        }
-        return baseline;
+      HydrioSettings withAge(String gender, int age) =>
+          HydrioSettings.defaultSettings().copyWith(gender: gender, age: age);
+      for (final age in [13, 25, 50, 60, 100]) {
+        expect(recommendedDailyTargetMl(withAge('Male', age).gender), 3000);
+        expect(recommendedDailyTargetMl(withAge('Female', age).gender), 2200);
       }
-
-      // Test default values
-      final defaultSettings = HydrioSettings.defaultSettings();
-      expect(getTarget(defaultSettings), 2500); // Other, 30-55 age group
-
-      // Test Young Male
-      final youngMale = HydrioSettings.defaultSettings().copyWith(
-        gender: 'Male',
-        age: 25,
-      );
-      expect(getTarget(youngMale), 3100); // Male baseline (3000) + young offset (100)
-
-      // Test Older Female
-      final olderFemale = HydrioSettings.defaultSettings().copyWith(
-        gender: 'Female',
-        age: 60,
-      );
-      expect(getTarget(olderFemale), 1900); // Female baseline (2000) - older offset (100)
-
-      // Test Manual Override
-      final overrideSettings = HydrioSettings.defaultSettings().copyWith(
-        manualOverride: true,
-        dailyTargetMl: 1550,
-      );
-      expect(getTarget(overrideSettings), 1550); // Direct target value
     });
 
     test('Volume conversion helpers logic works correctly', () {
