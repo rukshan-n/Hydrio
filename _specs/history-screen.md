@@ -56,7 +56,7 @@ The screen layout is structured as a scrollable vertical column (to prevent layo
   - A horizontal row containing three cards of equal width:
     - **Success Card**: Displays the count of days in the selected period that met or exceeded the daily water target (e.g., "5" with subtitle "Success").
     - **Missed Card**: Displays the count of days in the selected period that did not meet the daily water target (e.g., "2" with subtitle "Missed").
-    - **Average Card**: Displays the average daily intake for active days in the selected period (e.g., "2.4 L" or "81.2 oz", formatted dynamically with appropriate unit and suffix).
+    - **Average Card**: Displays the average daily intake for tracked days in the selected period (see *Which Days Are Counted*) (e.g., "2.4 L" or "81.2 oz", formatted dynamically with appropriate unit and suffix).
   - Styling: Cards use the `Panel` background with rounded corners (`12–16dp`) and clear typographic hierarchy (value in Accent scale `28–34pt`, labels in `16pt` body font).
 - **Export Affordance (Bottom)**:
   - A full-width panel button labeled "Export / Email summary".
@@ -137,5 +137,10 @@ This screen must comply with the design rules specified in [AGENTS.md](file:///U
 - **Backfilling Missed Days**:
   - If a user did not open the app on a specific day, there will be no row in the `daily_summary` table for that `day_key`.
   - During weekly/monthly aggregation, the application must virtualize these missing days as "missed" (with `total_ml` = 0, status = "missed") and include them in the statistics calculations (increasing the "Missed" count and reducing the "Avg/day" average accordingly) rather than silently skipping them.
+- **Which Days Are Counted**:
+  - Statistics start at the earliest day with a `daily_summary` row (the first day of use). Earlier days are neither "missed" nor part of the average.
+  - From then to today, every day counts, including today and days with no row.
+  - Clearing history starts the count again from today.
+  - The weekly and monthly exports (email and CSV) use the same days, so their figures match this screen.
 - **Reduced Motion Support**:
   - Respects system accessibility preferences (`MediaQuery.of(context).disableAnimations`). If enabled, layout changes, bar size updates, and segmented transitions occur immediately with no animation.

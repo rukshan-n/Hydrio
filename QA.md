@@ -15,7 +15,7 @@ Derived from `lib/`, `_specs/`, `test/` on branch `claude/fix/first-round-test-d
 | Locales | English (`.` decimal) and a comma-decimal locale (e.g. de/fr) |
 | Reset state | Settings → *Clear local history* clears logs only. For a true first-run, uninstall/reinstall (or clear app data) |
 | Time-dependent tests | Change device clock/timezone for day rollover, wake/sleep window, rolling 7-day checks |
-| Automated tests | `flutter test` (files: `test/hydrio_test.dart`, `export_test.dart`, `settings_test.dart`, `reminder_progress_test.dart`, `reminder_times_test.dart`, `reminder_refresh_test.dart`, `widget_test.dart`, `adjustments_test.dart`, `adjust_today_ui_test.dart`) |
+| Automated tests | `flutter test` (files: `test/hydrio_test.dart`, `export_test.dart`, `settings_test.dart`, `reminder_progress_test.dart`, `reminder_times_test.dart`, `reminder_refresh_test.dart`, `widget_test.dart`, `history_average_test.dart`, `adjustments_test.dart`, `adjust_today_ui_test.dart`) |
 
 ---
 
@@ -128,7 +128,7 @@ Segmented **Daily / Weekly / Monthly**, bar chart with dashed target line, stat 
 | HIS-04 | Monthly with 28/30/31-day months | Correct number of bars/labels |
 | HIS-05 | Bar colour at 99 % vs 100 % | Blue vs green |
 | HIS-06 | Goal met / Below goal counts | Match daily summaries; today counted by live total |
-| HIS-07 | Average daily intake | Averaged per spec (active days); formatted in current unit with suffix |
+| HIS-07 | Average daily intake | Total ÷ days from the first day of use (or period start, if later) to today. Skipped days count as 0; days before first use are excluded. Formatted in current unit with suffix |
 | HIS-08 | Target label | Daily view: today's target (including any adjustment). Weekly/Monthly: base target |
 | HIS-09 | No data | Empty-state message; no chart crash |
 | HIS-10 | Add water then open History | New amount reflected without restart |
@@ -158,7 +158,7 @@ Behaviour: Email-text + valid email → mailto intent (snackbar "Opening mail ap
 | EXP-13 | Share failure | "Could not open the share options. Please try again." |
 | EXP-14 | Cancel share sheet | Returns to screen, no crash |
 | EXP-15 | Privacy footer | "Your data privacy is our priority. Nothing is stored on our servers." |
-| EXP-16 | Weekly/Monthly stats | Daily average, total and "Days Met/Total Days" are correct |
+| EXP-16 | Weekly/Monthly stats | Daily average, total and "Days met" are correct and match History for the same period, including a skipped day (listed as Missed with 0 in email and CSV) |
 
 ### 3.8 Settings screen
 Sections: **Schedule** (Gender, Age) · **Hydration Goals** (Daily Target, Reminder window, Cup/Bottle size) · **Preferences** (Use litres, Notifications, Silent reminders, Dark mode, Export email, Privacy & About) · **Clear local history** (destructive) · privacy note.

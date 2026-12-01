@@ -79,7 +79,7 @@ void main() {
       expect(toMl(33.814), 1000);
     });
 
-    test('getHistoryData weekly backfilling and aggregation works correctly', () async {
+    test('getHistoryData weekly aggregation counts from the first day of use', () async {
       databaseFactory = databaseFactoryFfi;
       SharedPreferences.setMockInitialValues({'onboarding_complete': true, 'unit': 'ml'});
       
@@ -102,13 +102,11 @@ void main() {
       expect(historyData.chartBars[todayIndex].isSuccess, isTrue);
       expect(historyData.chartBars[todayIndex].value, 2500.0);
 
-      // Other occurred days (before today) should be virtual missed (since we reset DB)
-      // The number of occurred days is DateTime.now().weekday
+      // The database was reset, so today is the first day of use and earlier
+      // days are not counted. See history_average_test.dart for later days.
       expect(historyData.successCount, 1);
-      expect(historyData.missedCount, DateTime.now().weekday - 1);
-
-      // Average intake should be totalMl (2500) / occurred days
-      expect(historyData.averageIntake, 2500.0 / DateTime.now().weekday);
+      expect(historyData.missedCount, 0);
+      expect(historyData.averageIntake, 2500.0);
     });
 
     test('weeklyHydrationLevel rolling 7-day calculations and level transitions', () async {
