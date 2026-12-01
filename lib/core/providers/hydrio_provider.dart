@@ -474,7 +474,45 @@ class HydrioProvider with ChangeNotifier {
     if (_settings.unit == 'oz') return 'fl oz';
     if (_settings.unit == 'l') return 'L';
     return 'ml';
-  }  /// Retrieves aggregated data for the history screen based on the selected period.
+  }
+
+  /// The days from [start] to today that count towards History statistics and
+  /// exports, oldest first. Counting begins with the earliest saved day, so
+  /// days before the app was used are left out. A later day with no record
+  /// counts as missed.
+  List<DailySummary> _trackedDays(DateTime start) {
+    final records = {for (final s in _historySummaries) s.dayKey: s};
+    final todayRecord = _todayRecord;
+    if (todayRecord != null) records[todayRecord.dayKey] = todayRecord;
+
+    // Day keys sort in date order.
+    final firstKey = records.keys.fold(
+        todayKey, (first, key) => key.compareTo(first) < 0 ? key : first);
+
+    final now = _now();
+    final days = <DailySummary>[];
+    // Stepping by calendar day stays correct across daylight saving changes.
+    for (var date = start;
+        !date.isAfter(now);
+        date = DateTime(date.year, date.month, date.day + 1)) {
+      final dayKey = DateFormat('yyyy-MM-dd').format(date);
+      if (dayKey.compareTo(firstKey) < 0) continue;
+      days.add(records[dayKey] ??
+          DailySummary(
+            dayKey: dayKey,
+            targetMl: calculatedDailyTarget,
+            totalMl: 0,
+            completionPct: 0.0,
+            status: 'missed',
+          ));
+    }
+    return days;
+  }
+
+  DateTime _startOfWeek(DateTime date) =>
+      DateTime(date.year, date.month, date.day - (date.weekday - 1));
+
+  /// Retrieves aggregated data for the history screen based on the selected period.
   HistoryPeriodData getHistoryData(String period) {
     final now = _now();
     final today = DateTime(now.year, now.month, now.day);
@@ -530,56 +568,35 @@ class HydrioProvider with ChangeNotifier {
       double totalSum = 0.0;
       int validDays = 0;
 
-      final monday = today.subtract(Duration(days: today.weekday - 1));
+      final monday = _startOfWeek(today);
+      final tracked = {for (final s in _trackedDays(monday)) s.dayKey: s};
       final weekdayLabels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
       for (int i = 0; i < 7; i++) {
-        final date = monday.add(Duration(days: i));
-        final dayKey = DateFormat('yyyy-MM-dd').format(date);
-        final isFuture = date.isAfter(today);
+        final date = DateTime(monday.year, monday.month, monday.day + i);
+        // Null for future days and for days before the app was first used.
+        final summary = tracked[DateFormat('yyyy-MM-dd').format(date)];
 
         double value = 0.0;
         bool isSuccess = false;
-        String tooltip = '';
+        String tooltip = '${DateFormat('MMM d').format(date)}: -';
 
-        if (!isFuture) {
-          DailySummary? summary;
-          if (dayKey == todayKey) {
-            summary = _todayRecord;
+        if (summary != null) {
+          value = summary.totalMl.toDouble();
+          isSuccess = summary.status == 'success';
+          if (isSuccess) {
+            successCount++;
           } else {
-            final matches = _historySummaries.where((s) => s.dayKey == dayKey);
-            if (matches.isNotEmpty) {
-              summary = matches.first;
-            } else {
-              summary = DailySummary(
-                dayKey: dayKey,
-                targetMl: calculatedDailyTarget,
-                totalMl: 0,
-                completionPct: 0.0,
-                status: 'missed',
-              );
-            }
+            missedCount++;
           }
-
-          if (summary != null) {
-            value = summary.totalMl.toDouble();
-            isSuccess = summary.status == 'success';
-            if (isSuccess) {
-              successCount++;
-            } else {
-              missedCount++;
-            }
-            totalSum += value;
-            validDays++;
-            final formattedVal = formatVolume(summary.totalMl);
-            final formattedPct = (summary.completionPct * 100).toStringAsFixed(0);
-            tooltip = '${DateFormat('MMM d').format(date)}: $formattedVal ($formattedPct%)';
-            if (summary.extraMl > 0) {
-              tooltip += '\nIncludes +${formatVolume(summary.extraMl)}';
-            }
+          totalSum += value;
+          validDays++;
+          final formattedVal = formatVolume(summary.totalMl);
+          final formattedPct = (summary.completionPct * 100).toStringAsFixed(0);
+          tooltip = '${DateFormat('MMM d').format(date)}: $formattedVal ($formattedPct%)';
+          if (summary.extraMl > 0) {
+            tooltip += '\nIncludes +${formatVolume(summary.extraMl)}';
           }
-        } else {
-          tooltip = '${DateFormat('MMM d').format(date)}: -';
         }
 
         bars.add(ChartBarItem(
@@ -611,54 +628,33 @@ class HydrioProvider with ChangeNotifier {
       final startOfMonth = DateTime(now.year, now.month, 1);
       final lastOfMonth = DateTime(now.year, now.month + 1, 0);
       final daysInMonth = lastOfMonth.day;
+      final tracked = {for (final s in _trackedDays(startOfMonth)) s.dayKey: s};
 
       for (int i = 1; i <= daysInMonth; i++) {
         final date = DateTime(now.year, now.month, i);
-        final dayKey = DateFormat('yyyy-MM-dd').format(date);
-        final isFuture = date.isAfter(today);
+        // Null for future days and for days before the app was first used.
+        final summary = tracked[DateFormat('yyyy-MM-dd').format(date)];
 
         double value = 0.0;
         bool isSuccess = false;
-        String tooltip = '';
+        String tooltip = '${DateFormat('MMM d').format(date)}: -';
 
-        if (!isFuture) {
-          DailySummary? summary;
-          if (dayKey == todayKey) {
-            summary = _todayRecord;
+        if (summary != null) {
+          value = summary.totalMl.toDouble();
+          isSuccess = summary.status == 'success';
+          if (isSuccess) {
+            successCount++;
           } else {
-            final matches = _historySummaries.where((s) => s.dayKey == dayKey);
-            if (matches.isNotEmpty) {
-              summary = matches.first;
-            } else {
-              summary = DailySummary(
-                dayKey: dayKey,
-                targetMl: calculatedDailyTarget,
-                totalMl: 0,
-                completionPct: 0.0,
-                status: 'missed',
-              );
-            }
+            missedCount++;
           }
-
-          if (summary != null) {
-            value = summary.totalMl.toDouble();
-            isSuccess = summary.status == 'success';
-            if (isSuccess) {
-              successCount++;
-            } else {
-              missedCount++;
-            }
-            totalSum += value;
-            validDays++;
-            final formattedVal = formatVolume(summary.totalMl);
-            final formattedPct = (summary.completionPct * 100).toStringAsFixed(0);
-            tooltip = '${DateFormat('MMM d').format(date)}: $formattedVal ($formattedPct%)';
-            if (summary.extraMl > 0) {
-              tooltip += '\nIncludes +${formatVolume(summary.extraMl)}';
-            }
+          totalSum += value;
+          validDays++;
+          final formattedVal = formatVolume(summary.totalMl);
+          final formattedPct = (summary.completionPct * 100).toStringAsFixed(0);
+          tooltip = '${DateFormat('MMM d').format(date)}: $formattedVal ($formattedPct%)';
+          if (summary.extraMl > 0) {
+            tooltip += '\nIncludes +${formatVolume(summary.extraMl)}';
           }
-        } else {
-          tooltip = '${DateFormat('MMM d').format(date)}: -';
         }
 
         bars.add(ChartBarItem(
@@ -713,23 +709,10 @@ class HydrioProvider with ChangeNotifier {
     if (period.toLowerCase() == 'daily') {
       startDate = today;
     } else if (period.toLowerCase() == 'weekly') {
-      startDate = today.subtract(Duration(days: today.weekday - 1));
+      startDate = _startOfWeek(today);
     } else {
       startDate = DateTime(now.year, now.month, 1);
     }
-
-    final filteredSummaries = _historySummaries.where((s) {
-      final date = DateTime.tryParse(s.dayKey);
-      if (date == null) return false;
-      return !date.isBefore(startDate) && !date.isAfter(today);
-    }).toList();
-
-    // Make sure today's summary is included
-    final record = _todayRecord;
-    if (record != null && !filteredSummaries.any((s) => s.dayKey == todayKey)) {
-      filteredSummaries.add(record);
-    }
-    filteredSummaries.sort((a, b) => a.dayKey.compareTo(b.dayKey));
 
     final filteredLogs = _allHistoryLogs.where((l) {
       final time = DateTime.fromMillisecondsSinceEpoch(l.timestamp);
@@ -739,7 +722,7 @@ class HydrioProvider with ChangeNotifier {
     filteredLogs.sort((a, b) => a.timestamp.compareTo(b.timestamp));
 
     return ExportPeriodDataResult(
-      summaries: filteredSummaries,
+      summaries: _trackedDays(startDate),
       logs: filteredLogs,
     );
   }
