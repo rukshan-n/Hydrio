@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../../core/providers/hydrio_provider.dart';
 import '../../core/models/settings_model.dart';
 import '../../core/utils/target_calculator.dart';
+import '../../core/utils/email_utils.dart';
 import '../../core/utils/volume_utils.dart';
 import '../../core/theme/app_colors.dart';
 import '../widgets/hydrio_ui.dart';
@@ -1030,37 +1031,42 @@ class _SettingsScreenState extends State<SettingsScreen> {
       builder: (context) {
         return StatefulBuilder(
           builder: (context, setModalState) {
+            // Reported once typing is finished, not on every keystroke.
+            bool checkEmail() {
+              final val = controller.text.trim();
+              final valid = val.isEmpty || isValidEmail(val); // may be cleared
+              setModalState(
+                  () => localError = valid ? null : emailErrorMessage);
+              return valid;
+            }
+
             return _buildDialogWrapper(
               title: 'Export Email',
               content: TextField(
                 controller: controller,
                 keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.done,
                 decoration: InputDecoration(
                   hintText: 'Enter email address',
                   errorText: localError,
+                  errorMaxLines: 2,
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12.0),
                   ),
                 ),
-                onChanged: (val) {
-                  if (val.isEmpty) {
-                    setModalState(() => localError = null); // allowed to clear
-                    return;
-                  }
-                  final emailRegex = RegExp(r'^[^@]+@[^@]+\.[^@]+$');
-                  if (!emailRegex.hasMatch(val)) {
-                    setModalState(() => localError = 'Please enter a valid email format');
-                  } else {
+                onChanged: (_) {
+                  // Clear an earlier error as soon as the address is right.
+                  if (localError != null &&
+                      (controller.text.trim().isEmpty ||
+                          isValidEmail(controller.text))) {
                     setModalState(() => localError = null);
                   }
                 },
+                onSubmitted: (_) => checkEmail(),
               ),
               onSave: () {
-                final val = controller.text;
-                if (val.isNotEmpty) {
-                  final emailRegex = RegExp(r'^[^@]+@[^@]+\.[^@]+$');
-                  if (!emailRegex.hasMatch(val)) return;
-                }
+                if (!checkEmail()) return;
+                final val = controller.text.trim();
                 provider.updateSettings(settings.copyWith(exportEmail: val));
                 Navigator.of(context).pop();
               },

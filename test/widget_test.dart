@@ -415,6 +415,10 @@ void main() {
       // Test email invalidation
       await tester.enterText(emailTextFieldFinder, 'invalid-email');
       await tester.pump();
+      // Nothing is reported while the user is still typing (EXP-011).
+      expect(find.text('Please enter a valid email address.'), findsNothing);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
       expect(find.text('Please enter a valid email address.'), findsOneWidget);
 
       // Test email clear validation (should hide warning message)
