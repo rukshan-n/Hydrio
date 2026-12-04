@@ -183,7 +183,7 @@ Sections: **Schedule** (Gender, Age) · **Hydration Goals** (Daily Target, Remin
 | SET-16 | Privacy & About | Opens Privacy & About (see 3.10) |
 | SET-17 | Clear local history | Confirmation "Clear Local History?" (*Clear All* / *Keep Logs*); on confirm: logs and summaries deleted, **settings preserved**, success snackbar |
 | SET-18 | Persistence | Kill and relaunch; all settings retained |
-| SET-19 | **⚠ Verify** Reminder interval | Interval can be set in onboarding only; no Settings row to change it later (confirm this is intended) |
+| SET-19 | Reminder interval | Settings row offers 60 / 90 / 120 / 180 min; saving reschedules reminders |
 | SET-20 | **⚠ Verify** Unit options | Code supports `ml`, `l`, `oz`; Settings exposes only a litres toggle (oz not reachable from UI) |
 
 ### 3.9 Reminders & notifications
@@ -196,7 +196,7 @@ Reminders are local notifications scheduled between wake and sleep time at the c
 | REM-03 | No reminders scheduled in the past | After wake time passes, first reminder is the next interval slot |
 | REM-04 | Text contains suggested amount and remaining | e.g. "Time for ~250 ml – you're 1,500 ml from today's goal…" in the user's unit |
 | REM-05 | Suggestion never exceeds remaining | Remaining 120, cup 250 → "~120" |
-| REM-06 | Goal reached | Congratulatory message instead |
+| REM-06 | Goal reached | One congratulatory notification per day, when a drink first reaches the target; no more reminders that day |
 | REM-07 | Log a drink | Pending reminders updated with new remaining amount |
 | REM-08 | Notifications off | Nothing delivered; pending list empty |
 | REM-09 | Custom sound plays | Water droplet chime (~0.25 s) when Silent off |
@@ -283,11 +283,10 @@ Rolling 7-day window (today + previous 6): score = Σ intake ÷ Σ target. `< 50
 ## 4. Known gaps / things to confirm with the team
 
 1. **Delete/undo of a log**: the provider supports `deleteDrink` / `undoDelete`, but no screen currently calls them, so users cannot remove a mis-logged drink.
-2. Reminder interval is only configurable during onboarding (SET-19).
-3. The `oz` unit exists in logic but isn't selectable in Settings (SET-20).
-4. Two target definitions exist: `spec` text for weekly threshold describes age adjustments (±100 mL), but the implemented target is gender-only (Female 2,200 / Male 3,000 / Other 2,500). QA should test against the **implemented** behaviour (ONB-10, SET-04).
-5. Setup spec text mentions 5 steps; the implementation has 3.
-6. `Daily summary` target fallback in email export uses 2,000 mL when no data exists.
+2. The `oz` unit exists in logic but isn't selectable in Settings (SET-20).
+3. Two target definitions exist: `spec` text for weekly threshold describes age adjustments (±100 mL), but the implemented target is gender-only (Female 2,200 / Male 3,000 / Other 2,500). QA should test against the **implemented** behaviour (ONB-10, SET-04).
+4. Setup spec text mentions 5 steps; the implementation has 3.
+5. `Daily summary` target fallback in email export uses 2,000 mL when no data exists.
 
 ---
 

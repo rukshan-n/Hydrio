@@ -138,6 +138,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   onTap: () => _showReminderWindowPicker(context, provider, settings),
                 ),
                 _buildSettingRow(
+                  icon: Icons.timer_outlined,
+                  label: 'Reminder interval',
+                  value: '${settings.reminderIntervalMin} min',
+                  onTap: () => _showReminderIntervalPicker(context, provider, settings),
+                ),
+                _buildSettingRow(
                   icon: Icons.sports_bar,
                   label: 'Cup/Bottle size',
                   value: provider.formatVolume(settings.cupSizeMl),
@@ -890,6 +896,48 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   sleepTime: localSleep,
                 ));
                 Navigator.of(context).pop();
+              },
+            );
+          },
+        );
+      },
+    );
+  }
+
+  // --- Reminder Interval Picker Modal ---
+  void _showReminderIntervalPicker(
+    BuildContext context,
+    HydrioProvider provider,
+    HydrioSettings settings,
+  ) {
+    int localInterval = settings.reminderIntervalMin;
+
+    showDialog(
+      context: context,
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            return _buildDialogWrapper(
+              title: 'Reminder Interval',
+              content: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                alignment: WrapAlignment.center,
+                children: [
+                  // The same choices as onboarding.
+                  for (final minutes in const [60, 90, 120, 180])
+                    ChoiceChip(
+                      label: Text('$minutes min'),
+                      selected: localInterval == minutes,
+                      onSelected: (_) =>
+                          setModalState(() => localInterval = minutes),
+                    ),
+                ],
+              ),
+              onSave: () {
+                Navigator.of(context).pop();
+                provider.updateSettings(
+                    settings.copyWith(reminderIntervalMin: localInterval));
               },
             );
           },
