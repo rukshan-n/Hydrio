@@ -93,7 +93,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
         bottom: false,
         child: SingleChildScrollView(
           physics: const BouncingScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 110),
+          padding: EdgeInsets.fromLTRB(
+            20,
+            16,
+            20,
+            // With extendBody, this inset is the height of the tab bar.
+            MediaQuery.paddingOf(context).bottom + 16,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

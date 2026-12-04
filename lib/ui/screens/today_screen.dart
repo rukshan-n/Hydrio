@@ -143,7 +143,13 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
               ),
             ),
             SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 110),
+              padding: EdgeInsets.fromLTRB(
+            20,
+            16,
+            20,
+            // With extendBody, this inset is the height of the tab bar.
+            MediaQuery.paddingOf(context).bottom + 16,
+          ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
