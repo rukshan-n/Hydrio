@@ -31,6 +31,9 @@
             </intent-filter>
         </activity>
         
+        <!-- Shows each scheduled reminder when its alarm fires. -->
+        <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
+        <!-- Restores scheduled reminders after a restart or app update. -->
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>
