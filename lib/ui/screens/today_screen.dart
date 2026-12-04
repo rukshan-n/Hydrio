@@ -7,6 +7,7 @@ import '../../core/providers/hydrio_provider.dart';
 import 'add_water_screen.dart';
 import '../widgets/adjust_today_card.dart';
 import '../widgets/adjust_today_sheet.dart';
+import '../widgets/drink_log_list.dart';
 import '../widgets/water_bowl.dart';
 import '../widgets/hydrio_ui.dart';
 import '../../core/theme/app_colors.dart';
@@ -104,6 +105,11 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
     final dailyTarget = provider.todayTargetMl;
     final percentage = dailyTarget > 0 ? (totalConsumed / dailyTarget) : 0.0;
     final remaining = (dailyTarget - totalConsumed).clamp(0, dailyTarget);
+
+    // The cache still holds yesterday's drinks until the day rolls over.
+    final todayLogs = provider.todayLogs
+        .where((log) => log.dayKey == provider.todayKey)
+        .toList();
 
     // Motivational messaging logic matching the spec thresholds
     final String headline;
@@ -287,6 +293,19 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
                       );
                     },
                   ),
+                  if (todayLogs.isNotEmpty) ...[
+                    const SizedBox(height: 22),
+                    Text(
+                      "Today's drinks",
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: palette.muted,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    DrinkLogList(logs: todayLogs),
+                  ],
                   const SizedBox(height: 18),
                   const _TipBanner(),
                 ],
