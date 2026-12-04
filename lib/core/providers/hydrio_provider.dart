@@ -308,12 +308,31 @@ class HydrioProvider with ChangeNotifier {
       dayKey: todayKey,
     );
 
+    final wasBelowTarget = (_todayRecord?.totalMl ?? 0) < todayTargetMl;
+
     await _db.insertDrinkLog(log);
     await _syncTodaySummary();
     await loadHistoryData();
 
     // After logging a drink, we can reschedule alarms to shift reminders out.
     await _rescheduleReminders();
+
+    if (wasBelowTarget && (_todayRecord?.totalMl ?? 0) >= todayTargetMl) {
+      await _congratulateOncePerDay();
+    }
+  }
+
+  Future<void> _congratulateOncePerDay() async {
+    const key = 'goal_congratulated_day';
+    final day = todayKey;
+    if (!_settings.notificationsOn || _prefs.getString(key) == day) return;
+    // Saved first, so that two quick taps cannot both notify.
+    await _prefs.setString(key, day);
+    try {
+      await NotificationService.instance.showGoalReached(_settings);
+    } catch (e) {
+      debugPrint('Could not show the goal notification: $e');
+    }
   }
 
   /// Deletes a logged drink and updates the summary (supporting undo state).

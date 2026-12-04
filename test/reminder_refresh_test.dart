@@ -82,6 +82,31 @@ void main() {
       expect(calls, ['cancelAll']);
     });
 
+    test('congratulates only once when the goal is reached (REM-013)', () async {
+      SharedPreferences.setMockInitialValues({'onboarding_complete': true});
+      // A day no other test writes to.
+      final provider = HydrioProvider(clock: () => DateTime(2031, 3, 5, 12));
+      await provider.initialize();
+      for (final log in List.of(provider.todayLogs)) {
+        await provider.deleteDrink(log.id!);
+      }
+      calls.clear();
+
+      await provider.logDrink(provider.todayTargetMl - 100);
+      expect(calls, isNot(contains('show')));
+
+      await provider.logDrink(100);
+      expect(calls.where((c) => c == 'show'), hasLength(1));
+      expect(calls.last, 'show');
+
+      await provider.logDrink(250);
+      // Dropping below the target and reaching it again stays quiet.
+      await provider.deleteDrink(provider.todayLogs.first.id!);
+      await provider.deleteDrink(provider.todayLogs.first.id!);
+      await provider.logDrink(provider.todayTargetMl);
+      expect(calls.where((c) => c == 'show'), hasLength(1));
+    });
+
     test('does not mix overlapping requests', () async {
       final provider = await providerWith({'onboarding_complete': true});
       await provider.refreshReminders();

@@ -8,6 +8,8 @@ class NotificationService {
   static final NotificationService instance = NotificationService._init();
 
   final FlutterLocalNotificationsPlugin _localNotifications = FlutterLocalNotificationsPlugin();
+  static const _goalNotificationId = 1000; // Clear of the reminder IDs.
+
   bool _initialized = false;
   Future<void> _lastSchedule = Future.value();
 
@@ -157,6 +159,59 @@ class NotificationService {
     return times;
   }
 
+  /// The reminders still worth sending, each with the amount it reports as
+  /// left. Once today's target is met, the rest of today is left out.
+  static List<({DateTime time, int remainingMl})> pendingReminders({
+    required DateTime now,
+    required String wakeTime,
+    required String sleepTime,
+    required int intervalMin,
+    required int todayTargetMl,
+    required int laterTargetMl,
+    required int consumedTodayMl,
+  }) {
+    final times = upcomingReminderTimes(
+      now: now,
+      wakeTime: wakeTime,
+      sleepTime: sleepTime,
+      intervalMin: intervalMin,
+    );
+    return [
+      for (final time in times)
+        (
+          time: time,
+          remainingMl: reminderRemainingMl(
+            time: time,
+            now: now,
+            todayTargetMl: todayTargetMl,
+            laterTargetMl: laterTargetMl,
+            consumedTodayMl: consumedTodayMl,
+          ),
+        ),
+    ].where((reminder) => reminder.remainingMl > 0).toList();
+  }
+
+  /// Shows the one-off "goal reached" notification. It runs after any pending
+  /// scheduling, which would otherwise clear it straight away.
+  Future<void> showGoalReached(HydrioSettings settings) {
+    if (!_initialized || !settings.notificationsOn) return Future.value();
+    final run = _lastSchedule.then(
+      (_) => _localNotifications.show(
+        _goalNotificationId,
+        'Goal reached! 🎉',
+        buildReminderMessage(
+          variant: 0,
+          remainingMl: 0,
+          cupSizeMl: settings.cupSizeMl,
+          format: (ml) => '$ml mL',
+        ),
+        _detailsFor(settings),
+      ),
+    );
+    _lastSchedule = run.catchError((_) {});
+    return run;
+  }
+
   /// Schedule window-aware reminders for the next 3 days.
   ///
   /// [consumedTodayMl] and [targetMl] let each reminder state how much is
@@ -202,37 +257,7 @@ class NotificationService {
       return;
     }
 
-    // Create Notification details
-    final androidDetails = AndroidNotificationDetails(
-      settings.silentReminders
-          ? 'hydrio_reminders_silent'
-          : 'hydrio_reminders_custom_sound',
-      settings.silentReminders
-          ? 'Hydrio Silent Reminders'
-          : 'Hydrio Reminders (Custom Sound)',
-      channelDescription: settings.silentReminders
-          ? 'Silent notification reminders to drink water'
-          : 'Reminders with a custom water droplet sound',
-      importance: settings.silentReminders ? Importance.low : Importance.high,
-      priority: settings.silentReminders ? Priority.low : Priority.high,
-      playSound: !settings.silentReminders,
-      sound: settings.silentReminders
-          ? null
-          : const RawResourceAndroidNotificationSound('water_droplet'),
-      enableVibration: !settings.silentReminders,
-    );
-
-    final iosDetails = DarwinNotificationDetails(
-      presentSound: !settings.silentReminders,
-      sound: settings.silentReminders ? null : 'water_droplet.wav',
-      presentAlert: true,
-      presentBadge: true,
-    );
-
-    final notificationDetails = NotificationDetails(
-      android: androidDetails,
-      iOS: iosDetails,
-    );
+    final notificationDetails = _detailsFor(settings);
 
     int notificationId = 1; // Auto-incrementing IDs for unique notifications
 
@@ -240,21 +265,17 @@ class NotificationService {
     final formatAmount = format ?? (int ml) => '$ml mL';
 
     final now = DateTime.now();
-    final times = upcomingReminderTimes(
+    final reminders = pendingReminders(
       now: now,
       wakeTime: settings.wakeTime,
       sleepTime: settings.sleepTime,
       intervalMin: settings.reminderIntervalMin,
+      todayTargetMl: goalMl,
+      laterTargetMl: laterTargetMl ?? goalMl,
+      consumedTodayMl: consumedTodayMl,
     );
 
-    for (final time in times) {
-      final remainingMl = reminderRemainingMl(
-        time: time,
-        now: now,
-        todayTargetMl: goalMl,
-        laterTargetMl: laterTargetMl ?? goalMl,
-        consumedTodayMl: consumedTodayMl,
-      );
+    for (final (:time, :remainingMl) in reminders) {
       final message = buildReminderMessage(
         variant: notificationId,
         remainingMl: remainingMl,
@@ -284,5 +305,38 @@ class NotificationService {
         }
       }
     }
+  }
+
+  NotificationDetails _detailsFor(HydrioSettings settings) {
+    final androidDetails = AndroidNotificationDetails(
+      settings.silentReminders
+          ? 'hydrio_reminders_silent'
+          : 'hydrio_reminders_custom_sound',
+      settings.silentReminders
+          ? 'Hydrio Silent Reminders'
+          : 'Hydrio Reminders (Custom Sound)',
+      channelDescription: settings.silentReminders
+          ? 'Silent notification reminders to drink water'
+          : 'Reminders with a custom water droplet sound',
+      importance: settings.silentReminders ? Importance.low : Importance.high,
+      priority: settings.silentReminders ? Priority.low : Priority.high,
+      playSound: !settings.silentReminders,
+      sound: settings.silentReminders
+          ? null
+          : const RawResourceAndroidNotificationSound('water_droplet'),
+      enableVibration: !settings.silentReminders,
+    );
+
+    final iosDetails = DarwinNotificationDetails(
+      presentSound: !settings.silentReminders,
+      sound: settings.silentReminders ? null : 'water_droplet.wav',
+      presentAlert: true,
+      presentBadge: true,
+    );
+
+    return NotificationDetails(
+      android: androidDetails,
+      iOS: iosDetails,
+    );
   }
 }

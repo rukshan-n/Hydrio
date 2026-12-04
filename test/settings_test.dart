@@ -52,6 +52,8 @@ void main() {
       expect(find.text('2200 ml'), findsOneWidget); // volume formatted
       expect(find.text('Clear local history'), findsOneWidget);
       expect(find.text('Your data stays on your phone.'), findsOneWidget);
+      expect(find.text('Reminder interval'), findsOneWidget); // REM-022
+      expect(find.text('120 min'), findsOneWidget);
     });
 
     testWidgets('Settings clearHistoryOnly clears database but preserves settings', (WidgetTester tester) async {

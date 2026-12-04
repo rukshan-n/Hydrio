@@ -12,6 +12,36 @@ void main() {
     });
   });
 
+  group('pendingReminders (REM-012)', () {
+    final now = DateTime(2026, 6, 1, 12);
+
+    List<({DateTime time, int remainingMl})> pending(
+            {required int consumed, int target = 2000}) =>
+        NotificationService.pendingReminders(
+          now: now,
+          wakeTime: '07:00',
+          sleepTime: '23:00',
+          intervalMin: 90,
+          todayTargetMl: target,
+          laterTargetMl: 2000,
+          consumedTodayMl: consumed,
+        );
+
+    test('nothing more today once the goal is met', () {
+      final reminders = pending(consumed: 2000);
+      expect(reminders, isNotEmpty);
+      expect(reminders.where((r) => r.time.day == now.day), isEmpty);
+      expect(reminders.map((r) => r.remainingMl), everyElement(2000));
+    });
+
+    test("today's reminders return if the target is raised", () {
+      final today = pending(consumed: 2000, target: 2500)
+          .where((r) => r.time.day == now.day);
+      expect(today, isNotEmpty);
+      expect(today.map((r) => r.remainingMl), everyElement(500));
+    });
+  });
+
   group('buildReminderMessage (REM-005)', () {
     String fmt(int ml) => '$ml mL';
 
