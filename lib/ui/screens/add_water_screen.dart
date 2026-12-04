@@ -57,8 +57,13 @@ class _AddWaterScreenState extends State<AddWaterScreen> {
     // Limit checks: 1 to 2000 ml
     if (amountMl < 1 || amountMl > 2000) {
       final unitLabel = provider.unitSuffix;
-      final maxDisplay = isOz ? provider.toOz(2000).toStringAsFixed(1) : '2000';
-      final minDisplay = isOz ? provider.toOz(1).toStringAsFixed(2) : '1';
+      // Two decimals for oz, as 1 mL would otherwise read as "0.0".
+      final maxDisplay = isOz
+          ? provider.toOz(2000).toStringAsFixed(1)
+          : formatExportAmount(2000, provider.settings.unit);
+      final minDisplay = isOz
+          ? provider.toOz(1).toStringAsFixed(2)
+          : formatExportAmount(1, provider.settings.unit);
       setState(() {
         _validationError =
             'Amount must be between $minDisplay and $maxDisplay $unitLabel';

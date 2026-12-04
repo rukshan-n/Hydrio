@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:intl/intl.dart';
 import '../../core/providers/hydrio_provider.dart';
+import '../../core/utils/email_utils.dart';
 import '../../core/utils/export_helper.dart';
 import '../../core/models/daily_summary_model.dart';
 import '../../core/models/drink_log_model.dart';
@@ -38,9 +39,9 @@ class _ExportSummaryScreenState extends State<ExportSummaryScreen> {
   String _previewText = '';
   bool _isEmailValid = true;
 
-  final RegExp _emailRegex = RegExp(
-    r"^[a-zA-Z0-9.a-zA-Z0-9.!#$%&'*+-/=?^_`{|}~]+@[a-zA-Z0-9]+\.[a-zA-Z]+",
-  );
+  /// Set once the user has finished with the field, so that an address is not
+  /// reported as wrong while it is still being typed.
+  bool _showEmailError = false;
 
   @override
   void initState() {
@@ -69,16 +70,13 @@ class _ExportSummaryScreenState extends State<ExportSummaryScreen> {
 
   void _onEmailChanged() {
     final text = _emailController.text.trim();
-    if (text.isEmpty) {
-      setState(() {
-        _isEmailValid = true;
-      });
-    } else {
-      setState(() {
-        _isEmailValid = _emailRegex.hasMatch(text);
-      });
-    }
+    setState(() {
+      _isEmailValid = text.isEmpty || isValidEmail(text);
+      if (_isEmailValid) _showEmailError = false;
+    });
   }
+
+  void _checkEmail() => setState(() => _showEmailError = !_isEmailValid);
 
   Future<void> _cleanupTempFile() async {
     if (_tempFilePath != null) {
@@ -161,13 +159,16 @@ class _ExportSummaryScreenState extends State<ExportSummaryScreen> {
     final provider = Provider.of<HydrioProvider>(context, listen: false);
     final unit = provider.settings.unit;
     final email = _emailController.text.trim();
+    _checkEmail();
+    // A mistyped address is corrected or cleared before anything is shared.
+    if (!_isEmailValid) return;
 
-    // Persist email back to settings if non-empty and valid
-    if (email.isNotEmpty && _isEmailValid) {
+    // Persist the address back to settings
+    if (email.isNotEmpty) {
       await provider.updateExportEmail(email);
     }
 
-    if (email.isNotEmpty && _isEmailValid && _selectedFormat == 'Email text') {
+    if (email.isNotEmpty && _selectedFormat == 'Email text') {
       // Trigger mailto intent pre-fill path
       final subject = ExportHelper.getEmailSubject(summaries: _summaries, period: _selectedPeriod);
       final body = ExportHelper.generateEmailContent(
@@ -309,9 +310,9 @@ class _ExportSummaryScreenState extends State<ExportSummaryScreen> {
                               decoration: BoxDecoration(
                                 color: dark ? palette.panel : Colors.white,
                                 borderRadius: BorderRadius.circular(30),
-                                border: _isEmailValid
-                                    ? null
-                                    : Border.all(color: palette.danger, width: 1.5),
+                                border: _showEmailError
+                                    ? Border.all(color: palette.danger, width: 1.5)
+                                    : null,
                                 boxShadow: [
                                   BoxShadow(
                                     color: palette.primary.withValues(alpha: 0.08),
@@ -327,6 +328,11 @@ class _ExportSummaryScreenState extends State<ExportSummaryScreen> {
                                 minLines: 1,
                                 maxLines: null,
                                 textInputAction: TextInputAction.done,
+                                onSubmitted: (_) => _checkEmail(),
+                                onTapOutside: (_) {
+                                  FocusManager.instance.primaryFocus?.unfocus();
+                                  _checkEmail();
+                                },
                                 inputFormatters: [
                                   FilteringTextInputFormatter.deny('\n'),
                                 ],
@@ -345,11 +351,11 @@ class _ExportSummaryScreenState extends State<ExportSummaryScreen> {
                                 ),
                               ),
                             ),
-                            if (!_isEmailValid)
+                            if (_showEmailError)
                               Padding(
                                 padding: const EdgeInsets.only(top: 6, left: 16),
                                 child: Text(
-                                  'Please enter a valid email address.',
+                                  emailErrorMessage,
                                   style: TextStyle(fontSize: 14, color: palette.danger),
                                 ),
                               ),

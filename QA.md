@@ -145,7 +145,7 @@ Behaviour: Email-text + valid email → mailto intent (snackbar "Opening mail ap
 |---|---|---|
 | EXP-01 | Prefill | Email prefilled from Settings export email |
 | EXP-02 | Default period | Matches History's active period; default format *Email text* |
-| EXP-03 | Invalid email (`abc`, `a@b`) | Error shown; share blocked |
+| EXP-03 | Invalid email (`abc`, `a@b`) | Error shown on leaving the field, not while typing; share blocked |
 | EXP-04 | Empty email | Allowed (optional) → share sheet |
 | EXP-05 | Preview – Daily/Weekly/Monthly (email) | Subject + body per period: summary block, daily breakdown (W/M), individual logs, footer "Sent from Hydrio…" |
 | EXP-06 | Preview – CSV | `=== DAILY SUMMARIES ===` and `=== INDIVIDUAL INTAKE LOGS ===` sections; summaries end with `Exercise (min)`, `Hot Day`, `Extra (unit)` |
@@ -179,7 +179,7 @@ Sections: **Schedule** (Gender, Age) · **Hydration Goals** (Daily Target, Remin
 | SET-12 | Notifications off | All reminders cancelled; on → rescheduled |
 | SET-13 | Silent reminders | Switching uses the silent channel (no sound, low importance) |
 | SET-14 | Dark mode toggle | Theme switches with ~600 ms transition; persists after restart |
-| SET-15 | Export email: invalid / valid / blank | "Please enter a valid email format" for invalid; saved value shown, "Not set" when blank |
+| SET-15 | Export email: invalid / valid / blank | "Please enter a valid email address." for invalid, shown on Done or Save, not while typing; saved value shown, "Not set" when blank |
 | SET-16 | Privacy & About | Opens Privacy & About (see 3.10) |
 | SET-17 | Clear local history | Confirmation "Clear Local History?" (*Clear All* / *Keep Logs*); on confirm: logs and summaries deleted, **settings preserved**, success snackbar |
 | SET-18 | Persistence | Kill and relaunch; all settings retained |
