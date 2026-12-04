@@ -49,6 +49,15 @@ class _HistoryScreenState extends State<HistoryScreen> {
         RegExp(r'(\d)(?=(\d{3})+$)'), (m) => '${m[1]},');
   }
 
+  /// Whether the monthly chart labels [day] of a month with [lastDay] days:
+  /// the 1st, every 5th, and the last day only if it has room after those.
+  static bool _showsMonthDay(int day, int lastDay) =>
+      day == 1 || day % 5 == 0 || (day == lastDay && lastDay % 5 >= 3);
+
+  /// Chart labels follow the system text size up to this factor; beyond it
+  /// the days of the month no longer fit side by side.
+  static const _maxChartTextScale = 1.6;
+
   bool _isToday(DateTime? d) {
     if (d == null) return false;
     final n = DateTime.now();
@@ -74,13 +83,22 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final bool isEmpty = historyData.chartBars.every((bar) => bar.value == 0.0);
     final (avgNumber, avgUnit) = splitVolume(_formatAverage(historyData.averageIntake, unit));
 
+    final chartTextScale = (MediaQuery.textScalerOf(context).scale(10) / 10)
+        .clamp(1.0, _maxChartTextScale);
+
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: SafeArea(
         bottom: false,
         child: SingleChildScrollView(
           physics: const BouncingScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 110),
+          padding: EdgeInsets.fromLTRB(
+            20,
+            16,
+            20,
+            // With extendBody, this inset is the height of the tab bar.
+            MediaQuery.paddingOf(context).bottom + 16,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -156,12 +174,14 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     children: [
                       const Icon(Icons.water_drop, size: 16, color: Color(0xFF3F93F7)),
                       const SizedBox(width: 6),
-                      Text(
-                        'Target: ${provider.formatVolume(historyData.targetVolume.toInt())}',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: palette.ink.withValues(alpha: 0.8),
+                      Flexible(
+                        child: Text(
+                          'Target: ${provider.formatVolume(historyData.targetVolume.toInt())}',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: palette.ink.withValues(alpha: 0.8),
+                          ),
                         ),
                       ),
                     ],
@@ -172,7 +192,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
               // Chart
               SizedBox(
-                height: 250,
+                height: 250 * chartTextScale,
                 child: isEmpty
                     ? Center(
                         child: Column(
@@ -196,18 +216,29 @@ class _HistoryScreenState extends State<HistoryScreen> {
                           ],
                         ),
                       )
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.only(left: 6, bottom: 4),
-                            child: Text(
-                              provider.unitSuffix,
-                              style: TextStyle(fontSize: 11, color: palette.muted),
+                    : MediaQuery.withClampedTextScaling(
+                        maxScaleFactor: _maxChartTextScale,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Padding(
+                              // The top axis value is centred on the chart's
+                              // edge, so leave room for its upper half.
+                              padding: EdgeInsets.only(
+                                left: 6,
+                                bottom: 4 + 8 * chartTextScale,
+                              ),
+                              child: Text(
+                                provider.unitSuffix,
+                                style: TextStyle(fontSize: 11, color: palette.muted),
+                              ),
                             ),
-                          ),
-                          Expanded(child: _buildChart(historyData, palette, maxY, interval, unit)),
-                        ],
+                            Expanded(
+                              child: _buildChart(historyData, palette, maxY,
+                                  interval, unit, chartTextScale),
+                            ),
+                          ],
+                        ),
                       ),
               ),
               const SizedBox(height: 22),
@@ -309,6 +340,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
     double maxY,
     double interval,
     String unit,
+    double textScale,
   ) {
     const touchedColor = Color(0xFF2B5F6B);
     const todayColor = Color(0xFF9FD2EA);
@@ -347,7 +379,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
           bottomTitles: AxisTitles(
             sideTitles: SideTitles(
               showTitles: true,
-              reservedSize: 26,
+              reservedSize: 26 * textScale,
               getTitlesWidget: (value, meta) {
                 final index = value.toInt();
                 if (index < 0 || index >= data.chartBars.length) {
@@ -356,7 +388,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 final label = data.chartBars[index].label;
                 if (_selectedPeriod == 'monthly') {
                   final day = int.tryParse(label) ?? 0;
-                  if (day % 5 != 0 && day != 1 && day != data.chartBars.length) {
+                  if (!_showsMonthDay(day, data.chartBars.length)) {
                     return const SizedBox.shrink();
                   }
                 }
@@ -377,13 +409,15 @@ class _HistoryScreenState extends State<HistoryScreen> {
           leftTitles: AxisTitles(
             sideTitles: SideTitles(
               showTitles: true,
-              reservedSize: 40,
+              reservedSize: 40 * textScale,
               interval: interval,
               getTitlesWidget: (value, meta) => Padding(
                 padding: const EdgeInsets.only(right: 6),
                 child: Text(
                   _axisLabel(value, unit),
                   textAlign: TextAlign.right,
+                  maxLines: 1,
+                  softWrap: false,
                   style: TextStyle(color: palette.muted, fontSize: 10),
                 ),
               ),

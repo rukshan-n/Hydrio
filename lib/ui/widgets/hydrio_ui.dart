@@ -133,13 +133,19 @@ class GradientButton extends StatelessWidget {
                 else if (showDrop)
                   const Icon(Icons.water_drop, color: Colors.white, size: 20),
                 const SizedBox(width: 10),
-                Text(
-                  label,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.6,
+                // Shrinks rather than overflowing at large text sizes.
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.6,
+                      ),
+                    ),
                   ),
                 ),
               ],
@@ -240,7 +246,7 @@ class PillChoice extends StatelessWidget {
           borderRadius: BorderRadius.circular(28),
           child: Container(
             height: 54,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 8),
             alignment: Alignment.center,
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -248,13 +254,16 @@ class PillChoice extends StatelessWidget {
               children: [
                 if (leading != null) ...[leading!, const SizedBox(width: 8)],
                 Flexible(
-                  child: Text(
-                    label,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 15,
-                      color: selected ? Colors.white : p.ink,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 15,
+                        color: selected ? Colors.white : p.ink,
+                      ),
                     ),
                   ),
                 ),

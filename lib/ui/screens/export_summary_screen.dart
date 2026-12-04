@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:intl/intl.dart';
@@ -275,6 +276,8 @@ class _ExportSummaryScreenState extends State<ExportSummaryScreen> {
           ),
           child: Text(
             day,
+            // Part of a fixed-size icon, so it does not grow with the text.
+            textScaler: TextScaler.noScaling,
             style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w800,
@@ -320,6 +323,13 @@ class _ExportSummaryScreenState extends State<ExportSummaryScreen> {
                               child: TextField(
                                 controller: _emailController,
                                 keyboardType: TextInputType.emailAddress,
+                                // Wraps, so a long address stays readable.
+                                minLines: 1,
+                                maxLines: null,
+                                textInputAction: TextInputAction.done,
+                                inputFormatters: [
+                                  FilteringTextInputFormatter.deny('\n'),
+                                ],
                                 style: TextStyle(fontSize: 16, color: palette.ink),
                                 decoration: InputDecoration(
                                   hintText: 'you@email.com',
