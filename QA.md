@@ -136,6 +136,17 @@ Segmented **Daily / Weekly / Monthly**, bar chart with dashed target line, stat 
 | HIS-12 | Export button | Opens Export Summary with the active period preselected |
 | HIS-13 | Small screen / large font | Scrollable; no overflow |
 
+#### Editing and deleting drinks
+Today lists today's drinks, and History → **View and edit drinks** lists every day. Tap a drink to edit its amount (1–2000 mL). Swipe it left, or tap the bin, to delete it; a confirmation is shown, then **Undo**. A past day is recalculated against the target it had on that day.
+
+| ID | Test | Expected |
+|---|---|---|
+| LOG-E1 | Edit a drink | Total, ring and remaining update |
+| LOG-E2 | Edit to blank, `0` or `2001` | Error shown; original kept |
+| LOG-E3 | Delete, then **Keep** | Drink kept |
+| LOG-E4 | Delete, confirm, then **Undo** | Drink removed, then restored |
+| LOG-E5 | Delete from a past day that met its goal | Day becomes Missed in History and exports |
+
 ### 3.7 Export Summary screen
 Fields: email ("Send summary to", optional, prefilled from Settings), Period (Daily/Weekly/Monthly), Format (Email text / CSV file), live Preview, **OPEN SHARE SHEET**.
 
@@ -282,11 +293,10 @@ Rolling 7-day window (today + previous 6): score = Σ intake ÷ Σ target. `< 50
 
 ## 4. Known gaps / things to confirm with the team
 
-1. **Delete/undo of a log**: the provider supports `deleteDrink` / `undoDelete`, but no screen currently calls them, so users cannot remove a mis-logged drink.
-2. The `oz` unit exists in logic but isn't selectable in Settings (SET-20).
-3. Two target definitions exist: `spec` text for weekly threshold describes age adjustments (±100 mL), but the implemented target is gender-only (Female 2,200 / Male 3,000 / Other 2,500). QA should test against the **implemented** behaviour (ONB-10, SET-04).
-4. Setup spec text mentions 5 steps; the implementation has 3.
-5. `Daily summary` target fallback in email export uses 2,000 mL when no data exists.
+1. The `oz` unit exists in logic but isn't selectable in Settings (SET-20).
+2. Two target definitions exist: `spec` text for weekly threshold describes age adjustments (±100 mL), but the implemented target is gender-only (Female 2,200 / Male 3,000 / Other 2,500). QA should test against the **implemented** behaviour (ONB-10, SET-04).
+3. Setup spec text mentions 5 steps; the implementation has 3.
+4. `Daily summary` target fallback in email export uses 2,000 mL when no data exists.
 
 ---
 

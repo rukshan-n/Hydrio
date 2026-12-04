@@ -5,6 +5,7 @@ import '../../core/providers/hydrio_provider.dart';
 import '../../core/models/history_data_model.dart';
 import '../../core/theme/app_colors.dart';
 import '../widgets/hydrio_ui.dart';
+import 'drink_log_screen.dart';
 import 'export_summary_screen.dart';
 
 class HistoryScreen extends StatefulWidget {
@@ -289,42 +290,27 @@ class _HistoryScreenState extends State<HistoryScreen> {
               ),
               const SizedBox(height: 22),
 
+              _ActionRow(
+                icon: Icons.edit_note,
+                label: 'View and edit drinks',
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const DrinkLogScreen()),
+                ),
+              ),
+              const SizedBox(height: 12),
+
               // Export row
-              SoftCard(
-                radius: 22,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => ExportSummaryScreen(
-                        initialPeriod: _selectedPeriod,
-                      ),
+              _ActionRow(
+                icon: Icons.north_east,
+                label: 'Export/Email summary',
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => ExportSummaryScreen(
+                      initialPeriod: _selectedPeriod,
                     ),
-                  );
-                },
-                child: Row(
-                  children: [
-                    const IconBadge(
-                      icon: Icons.north_east,
-                      size: 34,
-                      circle: false,
-                      color: Colors.white,
-                      background: Color(0xFF3F93F7),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Text(
-                        'Export/Email summary',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          color: palette.ink,
-                        ),
-                      ),
-                    ),
-                    Icon(Icons.chevron_right, color: palette.muted),
-                  ],
+                  ),
                 ),
               ),
             ],
@@ -456,6 +442,51 @@ class _HistoryScreenState extends State<HistoryScreen> {
             ],
           );
         }).toList(),
+      ),
+    );
+  }
+}
+
+class _ActionRow extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  const _ActionRow({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    return SoftCard(
+      radius: 22,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      onTap: onTap,
+      child: Row(
+        children: [
+          IconBadge(
+            icon: icon,
+            size: 34,
+            circle: false,
+            color: Colors.white,
+            background: const Color(0xFF3F93F7),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: palette.ink,
+              ),
+            ),
+          ),
+          Icon(Icons.chevron_right, color: palette.muted),
+        ],
       ),
     );
   }

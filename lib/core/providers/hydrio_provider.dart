@@ -335,39 +335,79 @@ class HydrioProvider with ChangeNotifier {
     }
   }
 
+  /// Changes the amount of a logged drink, on any day.
+  Future<void> updateDrink(DrinkLog log, int amountMl) async {
+    final wasBelowTarget = (_todayRecord?.totalMl ?? 0) < todayTargetMl;
+
+    await _db.updateDrinkLog(log.copyWith(amountMl: amountMl));
+    await _refreshDay(log.dayKey);
+
+    if (log.dayKey == todayKey &&
+        wasBelowTarget &&
+        (_todayRecord?.totalMl ?? 0) >= todayTargetMl) {
+      await _congratulateOncePerDay();
+    }
+  }
+
   /// Deletes a logged drink and updates the summary (supporting undo state).
   Future<void> deleteDrink(int id) async {
-    // Find the log in our current cache
-    final index = _todayLogs.indexWhere((element) => element.id == id);
-    if (index != -1) {
-      _lastDeletedLog = _todayLogs[index];
-    }
+    // Today's cache is checked too, as it can be newer than the history one.
+    final matches =
+        [..._todayLogs, ..._allHistoryLogs].where((log) => log.id == id);
+    if (matches.isEmpty) return;
+    final log = matches.first;
+    _lastDeletedLog = log;
 
     await _db.deleteDrinkLog(id);
-    await _syncTodaySummary();
-    await loadHistoryData();
-
-    // Reschedule alerts since logs have been altered
-    await _rescheduleReminders();
+    await _refreshDay(log.dayKey);
   }
 
   /// Restores the last deleted drink log.
   Future<void> undoDelete() async {
-    if (_lastDeletedLog == null) return;
-
-    final logToRestore = DrinkLog(
-      amountMl: _lastDeletedLog!.amountMl,
-      timestamp: _lastDeletedLog!.timestamp,
-      dayKey: _lastDeletedLog!.dayKey,
-    );
-
-    await _db.insertDrinkLog(logToRestore);
+    final deleted = _lastDeletedLog;
+    if (deleted == null) return;
     _lastDeletedLog = null; // Clear undo cache
 
-    await _syncTodaySummary();
-    await loadHistoryData();
+    await _db.insertDrinkLog(deleted);
+    await _refreshDay(deleted.dayKey);
+  }
 
-    await _rescheduleReminders();
+  /// Brings the summary for [dayKey], History and reminders up to date after
+  /// its drinks have changed.
+  Future<void> _refreshDay(String dayKey) async {
+    if (dayKey == todayKey) {
+      await _syncTodaySummary();
+    } else {
+      await _queueTodayWrite(() => _writePastSummary(dayKey));
+    }
+    await loadHistoryData();
+    await _rescheduleRemindersSafely();
+  }
+
+  /// Rebuilds a finished day from its drink logs. It keeps the target that
+  /// applied on that day, whatever the settings say now.
+  Future<void> _writePastSummary(String dayKey) async {
+    final existing = await _db.getDailySummary(dayKey);
+    final logs = await _db.getDrinkLogsForDay(dayKey);
+    final total = logs.fold<int>(0, (sum, log) => sum + log.amountMl);
+    final target = existing?.targetMl ?? calculatedDailyTarget;
+    final pct = target > 0 ? total / target : 0.0;
+
+    await _db.upsertDailySummary(
+      (existing ??
+              DailySummary(
+                dayKey: dayKey,
+                targetMl: target,
+                totalMl: 0,
+                completionPct: 0.0,
+                status: 'missed',
+              ))
+          .copyWith(
+        totalMl: total,
+        completionPct: pct > 1.0 ? 1.0 : pct,
+        status: total >= target ? 'success' : 'missed',
+      ),
+    );
   }
 
   /// Clears the undo delete cache state

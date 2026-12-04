@@ -91,6 +91,16 @@ class DbHelper {
     return await db.insert('drink_log', log.toMap());
   }
 
+  Future<int> updateDrinkLog(DrinkLog log) async {
+    final db = await instance.database;
+    return await db.update(
+      'drink_log',
+      log.toMap(),
+      where: 'id = ?',
+      whereArgs: [log.id],
+    );
+  }
+
   Future<int> deleteDrinkLog(int id) async {
     final db = await instance.database;
     return await db.delete(

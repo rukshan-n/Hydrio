@@ -52,3 +52,24 @@ String mlToInputText(int ml, String unit) {
       return '$ml';
   }
 }
+
+/// Why [text], typed in [unit], is not a valid amount for one drink, or null
+/// if it is. A drink is 1 to 2000 mL.
+String? drinkAmountError(String text, String unit) {
+  if (text.isEmpty) return 'Please enter an amount';
+  final parsed = parseDecimalInput(text);
+  if (parsed == null || parsed <= 0) return 'Please enter a positive number';
+
+  final ml = unitToMl(parsed, unit);
+  if (ml >= 1 && ml <= 2000) return null;
+
+  // Two decimals for oz, as 1 mL would otherwise read as "0.0".
+  final min = unit == 'oz'
+      ? _ozPerMl.toStringAsFixed(2)
+      : formatExportAmount(1, unit);
+  final max = unit == 'oz'
+      ? (2000 * _ozPerMl).toStringAsFixed(1)
+      : formatExportAmount(2000, unit);
+  final suffix = unit == 'oz' ? 'fl oz' : (unit == 'l' ? 'L' : 'ml');
+  return 'Amount must be between $min and $max $suffix';
+}

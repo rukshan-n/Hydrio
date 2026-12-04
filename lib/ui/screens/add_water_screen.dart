@@ -34,47 +34,13 @@ class _AddWaterScreenState extends State<AddWaterScreen> {
   }
 
   void _onCustomInputChanged(String text, HydrioProvider provider) {
-    if (text.isEmpty) {
-      setState(() {
-        _validationError = 'Please enter an amount';
-        _selectedAmountMl = 0;
-      });
-      return;
-    }
-
-    final isOz = provider.settings.unit == 'oz';
-    final parsed = parseDecimalInput(text);
-    if (parsed == null || parsed <= 0) {
-      setState(() {
-        _validationError = 'Please enter a positive number';
-        _selectedAmountMl = 0;
-      });
-      return;
-    }
-
-    final amountMl = unitToMl(parsed, provider.settings.unit);
-
-    // Limit checks: 1 to 2000 ml
-    if (amountMl < 1 || amountMl > 2000) {
-      final unitLabel = provider.unitSuffix;
-      // Two decimals for oz, as 1 mL would otherwise read as "0.0".
-      final maxDisplay = isOz
-          ? provider.toOz(2000).toStringAsFixed(1)
-          : formatExportAmount(2000, provider.settings.unit);
-      final minDisplay = isOz
-          ? provider.toOz(1).toStringAsFixed(2)
-          : formatExportAmount(1, provider.settings.unit);
-      setState(() {
-        _validationError =
-            'Amount must be between $minDisplay and $maxDisplay $unitLabel';
-        _selectedAmountMl = 0;
-      });
-    } else {
-      setState(() {
-        _validationError = null;
-        _selectedAmountMl = amountMl;
-      });
-    }
+    final unit = provider.settings.unit;
+    final error = drinkAmountError(text, unit);
+    setState(() {
+      _validationError = error;
+      _selectedAmountMl =
+          error == null ? unitToMl(parseDecimalInput(text)!, unit) : 0;
+    });
   }
 
   Future<void> _confirmAdd(HydrioProvider provider) async {
