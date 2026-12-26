@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../core/notifications/notification_service.dart';
 import '../../core/providers/hydrio_provider.dart';
 import '../../core/models/settings_model.dart';
 import '../../core/utils/target_calculator.dart';
@@ -38,6 +39,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Color _getDangerColor(ThemeData theme) {
     return theme.colorScheme.error;
+  }
+
+  // Turning reminders on asks for permission. If the phone refuses, the
+  // switch stays off and the user is told where to allow them.
+  Future<void> _setNotifications(HydrioProvider provider, bool on) async {
+    if (on && !await NotificationService.instance.requestPermissions()) {
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Notifications are blocked'),
+          content: const Text(
+            "To get reminders, allow notifications for Hydrio in your phone's "
+            'settings, then turn this on again. On Android, also allow '
+            '"Alarms & reminders".',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    await provider
+        .updateSettings(provider.settings.copyWith(notificationsOn: on));
   }
 
   // A new gender changes the recommended target, so the user always decides
@@ -172,8 +201,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   label: 'Notifications',
                   subtitle: 'Get reminders and updates',
                   value: settings.notificationsOn,
-                  onChanged: (v) =>
-                      provider.updateSettings(settings.copyWith(notificationsOn: v)),
+                  onChanged: (v) => _setNotifications(provider, v),
                 ),
                 _buildToggleRow(
                   icon: Icons.notifications_off,

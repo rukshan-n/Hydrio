@@ -51,139 +51,143 @@ void main() {
       print('WIDGET TEST 1: Passed!');
     });
 
-    testWidgets('Welcome screen renders when onboarding not complete', (WidgetTester tester) async {
-      print('WIDGET TEST 2: Starting in runAsync...');
-      databaseFactory = databaseFactoryFfi;
-      SharedPreferences.setMockInitialValues({});
+    for (final choice in ['Continue', 'Not now']) {
+      testWidgets('Welcome screen renders when onboarding not complete, choosing $choice', (WidgetTester tester) async {
+        print('WIDGET TEST 2: Starting in runAsync...');
+        databaseFactory = databaseFactoryFfi;
+        SharedPreferences.setMockInitialValues({});
       
-      final provider = HydrioProvider();
+        final provider = HydrioProvider();
 
-      await tester.runAsync(() async {
-        print('WIDGET TEST 2: Initializing provider...');
-        await provider.initialize();
+        await tester.runAsync(() async {
+          print('WIDGET TEST 2: Initializing provider...');
+          await provider.initialize();
+        });
+
+        await tester.pumpWidget(
+          ChangeNotifierProvider<HydrioProvider>.value(
+            value: provider,
+            child: const HydrioApp(),
+          ),
+        );
+
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 2600));
+        await tester.pumpAndSettle();
+
+        // Verify presence of branding and text elements
+        expect(find.text('Hydrio'), findsOneWidget);
+        expect(find.text('Stay hydrated, everyday.'), findsOneWidget);
+        expect(find.text('Private. Offline. No account needed.'), findsOneWidget);
+        expect(find.text('GET STARTED'), findsOneWidget);
+
+        print('WIDGET TEST 2: Passed!');
       });
 
-      await tester.pumpWidget(
-        ChangeNotifierProvider<HydrioProvider>.value(
-          value: provider,
-          child: const HydrioApp(),
-        ),
-      );
-
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 2600));
-      await tester.pumpAndSettle();
-
-      // Verify presence of branding and text elements
-      expect(find.text('Hydrio'), findsOneWidget);
-      expect(find.text('Stay hydrated, everyday.'), findsOneWidget);
-      expect(find.text('Private. Offline. No account needed.'), findsOneWidget);
-      expect(find.text('GET STARTED'), findsOneWidget);
-
-      print('WIDGET TEST 2: Passed!');
-    });
-
-    testWidgets('Welcome screen navigates to setup step-by-step and completes onboarding', (WidgetTester tester) async {
-      print('WIDGET TEST 3: Starting in runAsync...');
-      databaseFactory = databaseFactoryFfi;
-      SharedPreferences.setMockInitialValues({});
+      testWidgets('Welcome screen navigates to setup step-by-step and completes onboarding', (WidgetTester tester) async {
+        print('WIDGET TEST 3: Starting in runAsync...');
+        databaseFactory = databaseFactoryFfi;
+        SharedPreferences.setMockInitialValues({});
       
-      final provider = HydrioProvider();
+        final provider = HydrioProvider();
 
-      await tester.runAsync(() async {
-        print('WIDGET TEST 3: Initializing provider...');
-        await provider.initialize();
-      });
+        await tester.runAsync(() async {
+          print('WIDGET TEST 3: Initializing provider...');
+          await provider.initialize();
+        });
 
-      await tester.pumpWidget(
-        ChangeNotifierProvider<HydrioProvider>.value(
-          value: provider,
-          child: const HydrioApp(),
-        ),
-      );
+        await tester.pumpWidget(
+          ChangeNotifierProvider<HydrioProvider>.value(
+            value: provider,
+            child: const HydrioApp(),
+          ),
+        );
 
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 2600));
-      await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 2600));
+        await tester.pumpAndSettle();
 
-      // Tall viewport so the custom cup-size field and button stay on screen
-      tester.view.physicalSize = const Size(800, 1600);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
+        // Tall viewport so the custom cup-size field and button stay on screen
+        tester.view.physicalSize = const Size(800, 1600);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
 
-      // Tap Get Started
-      await tester.tap(find.text('GET STARTED'));
-      await tester.pumpAndSettle();
+        // Tap Get Started
+        await tester.tap(find.text('GET STARTED'));
+        await tester.pumpAndSettle();
 
-      // Verify Step 1 of 3
-      expect(find.text('Step 1 of 3'), findsOneWidget);
-      expect(find.text('Gender'), findsOneWidget);
-      expect(find.text('Age'), findsOneWidget);
+        // Verify Step 1 of 3
+        expect(find.text('Step 1 of 3'), findsOneWidget);
+        expect(find.text('Gender'), findsOneWidget);
+        expect(find.text('Age'), findsOneWidget);
 
-      // ONB-006: Continue without a gender shows a validation message
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
-      expect(find.text('Step 1 of 3'), findsOneWidget);
-      expect(find.text('Please select your gender'), findsOneWidget);
-
-      // ONB-009 / ONB-010: out-of-range ages are rejected
-      await tester.tap(find.text('Female'));
-      await tester.pumpAndSettle();
-      for (final bad in ['12', '101']) {
-        await tester.enterText(find.byType(TextField), bad);
+        // ONB-006: Continue without a gender shows a validation message
         await tester.tap(find.text('Continue'));
         await tester.pumpAndSettle();
         expect(find.text('Step 1 of 3'), findsOneWidget);
-        expect(find.text('Age must be between 13 and 100'), findsOneWidget);
-      }
-      await tester.enterText(find.byType(TextField), '28');
+        expect(find.text('Please select your gender'), findsOneWidget);
 
-      // Tap Continue to Step 2
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
-      expect(find.text('Step 2 of 3'), findsOneWidget);
-      expect(find.text('Wake-up time'), findsOneWidget);
-      expect(find.text('Sleep time'), findsOneWidget);
+        // ONB-009 / ONB-010: out-of-range ages are rejected
+        await tester.tap(find.text('Female'));
+        await tester.pumpAndSettle();
+        for (final bad in ['12', '101']) {
+          await tester.enterText(find.byType(TextField), bad);
+          await tester.tap(find.text('Continue'));
+          await tester.pumpAndSettle();
+          expect(find.text('Step 1 of 3'), findsOneWidget);
+          expect(find.text('Age must be between 13 and 100'), findsOneWidget);
+        }
+        await tester.enterText(find.byType(TextField), '28');
 
-      // Tap Continue to Step 3
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
-      expect(find.text('Step 3 of 3'), findsOneWidget);
-      expect(find.text('Usual cup / bottle size'), findsOneWidget);
-      expect(find.text('YOUR DAILY TARGET'), findsOneWidget);
-      expect(find.text('Start Tracking'), findsOneWidget);
+        // Tap Continue to Step 2
+        await tester.tap(find.text('Continue'));
+        await tester.pumpAndSettle();
+        expect(find.text('Step 2 of 3'), findsOneWidget);
+        expect(find.text('Wake-up time'), findsOneWidget);
+        expect(find.text('Sleep time'), findsOneWidget);
 
-      // ONB-018 / ONB-019: custom cup size validation
-      await tester.tap(find.text('Custom'));
-      await tester.pumpAndSettle();
-      for (final bad in ['0', '99999']) {
-        await tester.enterText(find.byType(TextField), bad);
+        // Tap Continue to Step 3
+        await tester.tap(find.text('Continue'));
+        await tester.pumpAndSettle();
+        expect(find.text('Step 3 of 3'), findsOneWidget);
+        expect(find.text('Usual cup / bottle size'), findsOneWidget);
+        expect(find.text('YOUR DAILY TARGET'), findsOneWidget);
+        expect(find.text('Start Tracking'), findsOneWidget);
+
+        // ONB-018 / ONB-019: custom cup size validation
+        await tester.tap(find.text('Custom'));
+        await tester.pumpAndSettle();
+        for (final bad in ['0', '99999']) {
+          await tester.enterText(find.byType(TextField), bad);
+          await tester.tap(find.text('Start Tracking'));
+          await tester.pumpAndSettle();
+          expect(find.text('Size must be between 1 and 2000 ml'), findsOneWidget);
+        }
+        await tester.enterText(find.byType(TextField), '330');
+        await tester.pumpAndSettle();
+
+        // Tap Start Tracking: explanation dialog comes before the OS prompt (ONB-023)
         await tester.tap(find.text('Start Tracking'));
         await tester.pumpAndSettle();
-        expect(find.text('Size must be between 1 and 2000 ml'), findsOneWidget);
-      }
-      await tester.enterText(find.byType(TextField), '330');
-      await tester.pumpAndSettle();
+        expect(find.text('Stay on track with reminders'), findsOneWidget);
+        await tester.tap(find.text(choice));
+        for (var i = 0; i < 10; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+          await tester.runAsync(
+              () => Future.delayed(const Duration(milliseconds: 50)));
+        }
+        await tester.pumpAndSettle();
 
-      // Tap Start Tracking: explanation dialog comes before the OS prompt (ONB-023)
-      await tester.tap(find.text('Start Tracking'));
-      await tester.pumpAndSettle();
-      expect(find.text('Stay on track with reminders'), findsOneWidget);
-      await tester.tap(find.text('Continue'));
-      for (var i = 0; i < 10; i++) {
-        await tester.pump(const Duration(milliseconds: 100));
-        await tester.runAsync(
-            () => Future.delayed(const Duration(milliseconds: 50)));
-      }
-      await tester.pumpAndSettle();
+        // Verify we are redirected to Today screen and tab label exists
+        expect(find.text('TODAY'), findsOneWidget);
+        expect(provider.settings.onboardingComplete, isTrue);
+        expect(provider.settings.cupSizeMl, 330);
+        // NTF-038: "Not now" switches reminders off.
+        expect(provider.settings.notificationsOn, choice == 'Continue');
 
-      // Verify we are redirected to Today screen and tab label exists
-      expect(find.text('TODAY'), findsOneWidget);
-      expect(provider.settings.onboardingComplete, isTrue);
-      expect(provider.settings.cupSizeMl, 330);
-
-      print('WIDGET TEST 3: Passed!');
-    });
+        print('WIDGET TEST 3: Passed!');
+      });
+    }
 
     testWidgets('AddWaterScreen presets log immediately and pop', (WidgetTester tester) async {
       print('WIDGET TEST 4: Starting in runAsync...');

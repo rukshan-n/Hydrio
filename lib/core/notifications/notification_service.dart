@@ -48,8 +48,14 @@ class NotificationService {
     }
   }
 
+  /// Stands in for the system permission prompt, which tests cannot show.
+  @visibleForTesting
+  Future<bool> Function()? permissionRequestOverride;
+
   /// Request permissions dynamically
   Future<bool> requestPermissions() async {
+    final override = permissionRequestOverride;
+    if (override != null) return override();
     if (Platform.isAndroid) {
       final AndroidFlutterLocalNotificationsPlugin? androidImplementation =
           _localNotifications.resolvePlatformSpecificImplementation<

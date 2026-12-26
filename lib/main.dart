@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'core/models/settings_model.dart';
 import 'core/notifications/notification_service.dart';
 import 'core/providers/hydrio_provider.dart';
 import 'core/theme/app_theme.dart';
@@ -26,12 +27,7 @@ void main() async {
   final provider = HydrioProvider();
   await provider.initialize();
 
-  // Returning users who finished onboarding re-check permission quietly.
-  // First-time users are asked at the end of onboarding, after they have
-  // confirmed their target and seen why reminders are useful.
-  if (provider.settings.onboardingComplete) {
-    notificationService.requestPermissions();
-  }
+  unawaited(requestLaunchPermission(provider.settings));
 
   // Not awaited, so scheduling does not delay the first frame.
   unawaited(provider.refreshReminders());
@@ -42,6 +38,15 @@ void main() async {
       child: const HydrioApp(),
     ),
   );
+}
+
+/// Returning users who want reminders re-check permission at launch.
+/// First-time users are asked at the end of onboarding, after they have
+/// confirmed their target and seen why reminders are useful.
+Future<void> requestLaunchPermission(HydrioSettings settings) async {
+  if (settings.onboardingComplete && settings.notificationsOn) {
+    await NotificationService.instance.requestPermissions();
+  }
 }
 
 class HydrioApp extends StatelessWidget {
