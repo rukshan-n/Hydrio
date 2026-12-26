@@ -264,6 +264,9 @@ class _SetupScreenState extends State<SetupScreen> {
                                 dailyTargetMl: _calculatedTarget,
                                 manualOverride:
                                     false, // target calculated dynamically initially
+                                // "Not now" leaves reminders off, so later
+                                // launches do not ask again (NTF-038).
+                                notificationsOn: wantsReminders == true,
                               );
 
                               await provider.updateSettings(newSettings);
