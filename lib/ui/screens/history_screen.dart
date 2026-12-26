@@ -19,7 +19,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
   String _selectedPeriod = 'weekly';
   int? _touchedIndex;
 
-  String _formatAverage(double ml, String unit) {
+  String _formatAverage(double ml, HydrioProvider provider) {
+    final unit = provider.settings.unit;
+    // In litres, small averages stay in litres too (AVG-015).
+    if (unit == 'l') return provider.formatVolume(ml.round());
     if (unit == 'oz') {
       final oz = ml * 0.033814;
       return '${oz.toStringAsFixed(1)} oz';
@@ -82,7 +85,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
     maxY = (maxY / interval).ceil() * interval;
 
     final bool isEmpty = historyData.chartBars.every((bar) => bar.value == 0.0);
-    final (avgNumber, avgUnit) = splitVolume(_formatAverage(historyData.averageIntake, unit));
+    final (avgNumber, avgUnit) = splitVolume(_formatAverage(historyData.averageIntake, provider));
 
     final chartTextScale = (MediaQuery.textScalerOf(context).scale(10) / 10)
         .clamp(1.0, _maxChartTextScale);
